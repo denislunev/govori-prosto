@@ -61,6 +61,7 @@ button,input{font:inherit;color:inherit}
 .rate{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}
 .rate .btn{padding:8px 4px;font-size:15px}
 .btn.mic{background:#ffd400;border-color:#b38f00;color:#14202b;min-width:150px;font-size:18px}
+.livetxt{margin:8px 0 0;font-weight:700}
 .btn.mic.on{background:var(--bad);border-color:var(--bad);color:#fff;animation:pulse 1s infinite}
 #next{margin-top:14px}
 @keyframes pulse{50%{opacity:.6}}@media(prefers-reduced-motion:reduce){.btn.mic.on{animation:none}}
@@ -151,20 +152,37 @@ speak.id=0;
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 const inFrame=(()=>{try{return self!==top}catch(e){return true}})();
 const micOK=!!SR&&!inFrame;
-let rec=null,recBtn=null,recT=null;
-function resetMic(){clearTimeout(recT);if(recBtn){recBtn.classList.remove('on');recBtn.textContent='Сказать'}recBtn=null;rec=null}
+let rec=null,recBtn=null,recT=null,recS=null;
+const PAUSE_MS=3000;
+function resetMic(){clearTimeout(recT);if(recS){clearTimeout(recS.sil);recS.done=true;if(recS.live)recS.live.remove()}recS=null;if(recBtn){recBtn.classList.remove('on');recBtn.textContent='Сказать'}recBtn=null;rec=null}
+/* listens until PAUSE_MS of silence (or a tap on the button), gluing pieces said with pauses */
 function listen(btn,cb){
  if(!micOK){toast('Голос здесь недоступен — напиши ответ текстом');return}
- if(rec){try{rec.abort()}catch(e){}resetMic();return}
- const r=new SR();rec=r;recBtn=btn;r.lang='en-US';r.interimResults=false;r.maxAlternatives=4;
- let started=false;btn.classList.add('on');btn.textContent='Включаю…';
- r.onaudiostart=()=>{started=true;if(rec===r)btn.textContent='Говори… (нажми — стоп)'};
- r.onresult=e=>{cb([...e.results[0]].map(a=>a.transcript))};
- r.onerror=e=>toast(e.error==='not-allowed'||e.error==='service-not-allowed'?'Микрофон запрещён. Разреши его в настройках сайта.':e.error==='no-speech'?'Ничего не услышал. Попробуй ещё.':e.error==='aborted'?'Остановлено':'Не получилось: '+e.error);
- r.onend=()=>{if(rec===r)resetMic()};
- recT=setTimeout(()=>{if(rec===r&&!started){try{r.abort()}catch(e){}resetMic();toast('Микрофон не включился. Проверь разрешение для сайта.')}},4000);
- try{r.start()}catch(e){resetMic();toast('Микрофон недоступен')}
-}
+ if(rec){if(recS)recS.finish();else{try{rec.abort()}catch(e){}resetMic()}return}
+ const S0={parts:[],interim:'',done:false,sil:null,t0:Date.now(),heard:false,live:null};recS=S0;recBtn=btn;
+ btn.classList.add('on');btn.textContent='Включаю…';
+ const lv=document.createElement('p');lv.className='small mute livetxt';lv.textContent='';(btn.parentNode.parentNode||document.body).insertBefore(lv,btn.parentNode.nextSibling);S0.live=lv;
+ const text=()=>S0.parts.map(p=>p[0]).join(' ');
+ const show=()=>{const s=(text()+' '+S0.interim).trim();lv.textContent=s?'Слышу: '+s+' …':'Говори, я жду паузу 3 секунды…'};
+ const arm=()=>{clearTimeout(S0.sil);S0.sil=setTimeout(()=>S0.finish(),PAUSE_MS)};
+ S0.finish=()=>{if(S0.done)return;S0.done=true;clearTimeout(S0.sil);const r=rec;rec=null;try{r&&r.stop()}catch(e){}
+  if(S0.interim&&!S0.parts.length)S0.parts.push([S0.interim]);
+  const base=text().trim();resetMic();
+  if(!base){toast('Ничего не услышал. Попробуй ещё.');return}
+  const alts=[base];S0.parts.forEach((p,i)=>p.slice(1).forEach(a=>{const v=S0.parts.map((q,j)=>j===i?a:q[0]).join(' ');if(!alts.includes(v))alts.push(v)}));
+  cb(alts.slice(0,6))};
+ const addFinal=al=>{const s=al[0].trim();if(!s)return;const last=S0.parts[S0.parts.length-1],l=last&&last[0].toLowerCase(),n=s.toLowerCase();
+  if(last&&n.startsWith(l))S0.parts[S0.parts.length-1]=al;else if(last&&l.endsWith(n))return;else S0.parts.push(al)};
+ const run=()=>{if(S0.done)return;const r=new SR();rec=r;r.lang='en-US';r.continuous=true;r.interimResults=true;r.maxAlternatives=3;
+  r.onaudiostart=()=>{if(!S0.heard){S0.heard=true;clearTimeout(recT)}if(recS===S0){btn.textContent='Готово';show()}};
+  r.onresult=e=>{if(S0.done)return;S0.interim='';for(let i=e.resultIndex;i<e.results.length;i++){const res=e.results[i];if(res.isFinal)addFinal([...res].map(a=>a.transcript));else S0.interim+=res[0].transcript}show();arm()};
+  r.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){S0.done=true;resetMic();toast('Микрофон запрещён. Разреши его в настройках сайта.')}};
+  r.onend=()=>{if(S0.done||recS!==S0)return;
+   if(!S0.parts.length&&!S0.interim&&Date.now()-S0.t0>9000){S0.finish();return}
+   setTimeout(run,60)};
+  try{r.start()}catch(e){S0.done=true;resetMic();toast('Микрофон недоступен')}};
+ recT=setTimeout(()=>{if(recS===S0&&!S0.heard){S0.done=true;try{rec&&rec.abort()}catch(e){}resetMic();toast('Микрофон не включился. Проверь разрешение для сайта.')}},4000);
+ run();arm();clearTimeout(S0.sil);S0.sil=setTimeout(()=>S0.finish(),9000)}
 const micBtn=(cls='')=>micOK?`<button class="btn mic ${cls}" id="mic">Сказать</button>`:'';
 const typeForm=ph=>`<form class="inp" id="f"><input id="t" placeholder="${ph}" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn">OK</button></form>`;
 
@@ -633,7 +651,7 @@ function claude(){const b=B[V.bi];
  $('#home').onclick=()=>go({v:'block',bi:V.bi});
  $('#cp').onclick=()=>{const ta=$('#ta');try{navigator.clipboard.writeText(txt).then(()=>toast('Скопировано'),()=>{ta.select();toast('Выдели и скопируй вручную')})}catch(e){ta.select();toast('Выдели и скопируй вручную')}};
 }
-function render(){clearTimeout(exT);({home,block,practice,words,simple,claude,story,retell,ladder,lesson,lstep,drill,marathon})[V.v]();const h=$('#hm');if(h){if(V.v==='block'||V.v==='simple'||V.v==='ladder')h.style.display='none';else h.onclick=()=>go({v:'home'})}}
+function render(){clearTimeout(exT);if(recS){try{rec&&rec.abort()}catch(e){}resetMic()}({home,block,practice,words,simple,claude,story,retell,ladder,lesson,lstep,drill,marathon})[V.v]();const h=$('#hm');if(h){if(V.v==='block'||V.v==='simple'||V.v==='ladder')h.style.display='none';else h.onclick=()=>go({v:'home'})}}
 function parentOf(v){switch(v.v){case 'home':return null;case 'block':case 'simple':case 'ladder':return {v:'home'};
  case 'lesson':case 'marathon':return {v:'ladder'};
  case 'lstep':return {v:'lesson',id:v.id};
