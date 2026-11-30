@@ -92,6 +92,10 @@ label.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-weight:70
 .tile{padding:8px 12px;border-radius:12px;border:2px solid var(--line);background:var(--card);font-weight:800;font-size:17px;cursor:pointer;margin:3px}.tile.on{border-color:var(--acc)}
 .built{min-height:48px;display:flex;flex-wrap:wrap;align-items:center;border-bottom:2px dashed var(--line);padding-bottom:6px}
 mark{background:none;color:var(--acc);font-weight:800}
+.ccnt{font-weight:900;font-size:18px;margin:6px 0}.cn{color:#3b82f6}.cl{color:#e5533d}.cr{color:#22a06b}
+.rate4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:16px}.rate4 .btn{display:flex;flex-direction:column;align-items:center;padding:10px 4px;font-size:16px;min-width:0}.rate4 .btn span{font-size:13px;font-weight:700;opacity:.75}
+.rate4 .btn.hot{border-color:var(--bad);box-shadow:0 0 0 2px var(--bad)}
+.btn.sm{padding:6px 10px;font-size:14px;min-height:0}.cw li{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}.small.bad{color:var(--bad)}.small.ok{color:var(--ok)}.small.acc{color:var(--acc)}
 .pr{font-size:.6em;font-weight:700;color:var(--mute);white-space:nowrap}
 .typo{color:#b88a00;font-weight:800;text-decoration:underline dotted}
 .tbar{height:6px;background:var(--line);border-radius:6px;overflow:hidden;margin:8px 0}.tbar i{display:block;height:100%;width:100%;background:var(--acc)}
@@ -507,6 +511,106 @@ function runExam(o){clearTimeout(exT);const id=V.id,total=V.q.length;
  else{$('#play').onclick=()=>sayL(x);$('#next').onclick=()=>{V.n++;V.ans=null;render();scrollTo(0,0)}}
 }
 
+/* ---------- cards (Anki SM-2: RU -> EN, highlighted words only) ---------- */
+const CK={learn:[1,10],relearn:[10],grad:1,easy:4,ease0:2500,easyBonus:1.3,hardMul:1.2,leech:8,ahead:20};
+const KS=()=>{if(!S.k)S.k={c:{},d:{},cfg:{nw:20,rv:200}};return S.k};
+const aDay=(t=Date.now())=>Math.floor((t-new Date(t).getTimezoneOffset()*6e4-4*36e5)/864e5); /* day starts 04:00 */
+/* deck: new ladder words (lessons in order), then the 500 block words */
+function deck(){const out=[],seen=new Set();
+ if(LD)LD.lessons.forEach(L=>L.words.forEach(w=>{if(w.known)return;const p=L.phrases[w.ex];const k=w.w.toLowerCase();if(seen.has(k))return;seen.add(k);
+  out.push({id:L.id+'/'+w.a,w:w.w,ru:w.ru,pr:w.pr,en:p.en,exru:p.ru,lid:L.id,wa:w.a,h:w.h,src:'Урок '+(+L.id.slice(1))})}));
+ B.forEach((b,bi)=>b.items.forEach((x,i)=>{const k=x[0].toLowerCase();if(seen.has(k))return;seen.add(k);out.push({id:b.id+'-'+i,w:x[0],ru:x[1],pr:'',en:x[2],exru:x[3],src:'Блок '+(bi+1)})}));
+ return out}
+const sayW=x=>x.lid?sayL({lid:x.lid,wa:x.wa,h:x.h,w:x.w}):speak(x.w);
+function today(){const k=KS(),d=aDay();if(k.d.day!==d)k.d={day:d,nw:0,rv:0};return k.d}
+const fuzz=iv=>iv<3?iv:Math.max(1,Math.round(iv*(0.95+Math.random()*0.1)));
+/* pure: returns the card after grade g (0 again,1 hard,2 good,3 easy) */
+function schedule(c,g,now=Date.now(),noFuzz=false){c=Object.assign({q:0,step:0,ivl:0,ease:CK.ease0,due:0,lapses:0,reps:0},c);c.reps++;
+ const td=aDay(now),F=noFuzz?(x=>x):fuzz,M=6e4;
+ if(c.q===0||c.q===1||c.q===3){const steps=c.q===3?CK.relearn:CK.learn;c.q=c.q===0?1:c.q;
+  if(g===0){c.step=0;c.due=now+steps[0]*M}
+  else if(g===1){const d=c.step===0&&steps.length>1?(steps[0]+steps[1])/2:steps[c.step];c.due=now+d*M}
+  else if(g===2){c.step++;if(c.step>=steps.length){const iv=c.q===3?Math.max(1,c.ivl):CK.grad;c.q=2;c.ivl=iv;c.due=td+iv;c.step=0}else c.due=now+steps[c.step]*M}
+  else{const iv=c.q===3?Math.max(1,c.ivl)+1:CK.easy;c.q=2;c.ivl=iv;c.due=td+iv;c.step=0}
+  return c}
+ /* review */
+ const late=Math.max(0,td-c.due),I=c.ivl,E=c.ease/1000;
+ if(g===0){c.lapses++;c.ease=Math.max(1300,c.ease-200);c.ivl=1;c.q=3;c.step=0;c.due=now+CK.relearn[0]*M;if(c.lapses>=CK.leech)c.leech=1;return c}
+ const hard=Math.max(I+1,Math.round(I*CK.hardMul));
+ const good=Math.max(hard+1,Math.round((I+late/2)*E));
+ const easy=Math.max(good+1,Math.round((I+late)*E*CK.easyBonus));
+ if(g===1){c.ivl=F(hard);c.ease=Math.max(1300,c.ease-150)}
+ else if(g===2)c.ivl=F(good);
+ else{c.ivl=F(easy);c.ease+=150}
+ c.due=td+c.ivl;return c}
+function ivText(c,now=Date.now()){if(c.q===2){const d=c.due-aDay(now);return d<30?d+' дн':d<365?(d/30).toFixed(1).replace('.0','')+' мес':(d/365).toFixed(1).replace('.0','')+' г'}
+ const m=Math.max(1,Math.round((c.due-now)/6e4));return m<60?m+' мин':Math.round(m/60)+' ч'}
+/* queue: due learning -> due reviews -> new -> learning ahead (20 min) */
+function cQueue(now=Date.now()){const k=KS(),t=today(),td=aDay(now),D=deck(),C=k.c;
+ const live=D.filter(x=>!(C[x.id]&&C[x.id].susp));
+ const lrn=live.filter(x=>C[x.id]&&(C[x.id].q===1||C[x.id].q===3)).sort((a,b)=>C[a.id].due-C[b.id].due);
+ const rev=live.filter(x=>C[x.id]&&C[x.id].q===2&&C[x.id].due<=td).sort((a,b)=>C[a.id].due-C[b.id].due).slice(0,Math.max(0,k.cfg.rv-t.rv));
+ const nw=live.filter(x=>!C[x.id]).slice(0,Math.max(0,k.cfg.nw-t.nw));
+ const lNow=lrn.filter(x=>C[x.id].due<=now),lAhead=lrn.filter(x=>C[x.id].due>now&&C[x.id].due<=now+CK.ahead*6e4);
+ const next=lNow[0]||rev[0]||nw[0]||lAhead[0]||null;
+ return{next,n:nw.length,l:lrn.length,r:rev.length,later:lrn.filter(x=>C[x.id].due>now+CK.ahead*6e4),total:D.length}}
+function cardsDue(){const q=cQueue();return q.n+q.l+q.r}
+function cardsHome(){if(!LD)return '';const q=cQueue();const n=q.n+q.r+q.l;
+ return `<div class="today"><div class="cnt">Карточки · ${q.total} слов</div><div class="big">${n}</div><p class="mute small">${n?`Новых ${q.n} · в изучении ${q.l} · к повтору ${q.r}`:'На сегодня всё. Следующие карточки — завтра.'}</p>
+ <div class="row">${n?'<button class="btn pri" id="cgo">Учить карточки</button>':''}<button class="btn" id="cws">Все слова</button></div></div>`}
+function bindCardsHome(){const g=$('#cgo');if(g)g.onclick=()=>go({v:'cards'});const w=$('#cws');if(w)w.onclick=()=>go({v:'cwords',f:''})}
+function cards(){if(!needLD())return;const k=KS(),now=Date.now(),q=cQueue(now),x=q.next;
+ const cnt=`<div class="ccnt"><span class="cn">${q.n}</span> · <span class="cl">${q.l}</span> · <span class="cr">${q.r}</span></div>`;
+ if(!x){const t=today(),nx=deck().filter(d=>k.c[d.id]&&k.c[d.id].q===2&&k.c[d.id].due===aDay()+1).length;
+  const soon=q.later.length?Math.max(1,Math.round((Math.min(...q.later.map(d=>k.c[d.id].due))-now)/6e4)):0;
+  app.innerHTML=`<div class="top"><div class="wrap">${navTop('Карточки')}<h1>На сегодня всё.</h1>
+  <p class="mute">Сегодня: новых ${t.nw}, повторов ${t.rv}.${soon?` Ещё ${q.later.length} в изучении — вернутся через ${soon} мин.`:''} Завтра к повтору: ${nx} + новые.</p>
+  <div class="row">${soon?'<button class="btn pri" id="again">Проверить снова</button>':''}<button class="btn" id="cws">Все слова</button><button class="btn ghost" id="hm2">На главную</button></div></div></div>`;
+  $('#home').onclick=()=>go({v:'home'});const a=$('#again');if(a)a.onclick=()=>render();$('#cws').onclick=()=>go({v:'cwords',f:''});$('#hm2').onclick=()=>go({v:'home'});return}
+ if(V.cid!==x.id){V.cid=x.id;V.shown=false;V.res='';V.miss=false}
+ const c=k.c[x.id]||{q:0},sh=V.shown;
+ const prev=[0,1,2,3].map(g=>ivText(schedule(c,g,now,true),now));
+ app.innerHTML=`<div class="top"><div class="wrap">${navTop('')}${cnt}
+ <div class="card"><div class="cnt">${c.q===0?'Новое слово':c.q===2?'Повтор':'Изучение'}${c.leech?' · трудное':''} · ${esc(x.src)}</div>
+ <div class="ru q">${esc(x.ru)}</div>
+ ${sh?`<div class="en">${esc(x.w)}${x.pr?` <span class="pr">(${esc(x.pr)})</span>`:''}</div>
+  <div class="row"><button class="btn" id="play">Слушать слово</button></div>
+  <p class="exl" style="cursor:default">${hlL(x.en,[x.w])}<br><span class="mute small">${esc(x.exru)}</span></p>`
+ :`<p class="small mute">Скажи слово по-английски вслух или вспомни про себя.</p><div class="row">${micBtn()}<button class="btn pri" id="show">Показать ответ</button></div>`}
+ <div id="res">${V.res||''}</div></div>
+ ${sh?`<div class="rate4">${['Снова','Трудно','Хорошо','Легко'].map((n,g)=>`<button class="btn ${g===0&&V.miss?'hot':''}" data-g="${g}"><b>${n}</b><span>${prev[g]}</span></button>`).join('')}</div>`:''}
+ </div></div>`;
+ $('#home').onclick=()=>go({v:'home'});
+ const reveal=()=>{V.shown=true;render();sayW(x)};
+ const s=$('#show');if(s)s.onclick=reveal;
+ const p=$('#play');if(p)p.onclick=()=>sayW(x);
+ const mic=$('#mic');if(mic)mic.onclick=()=>listen(mic,alts=>{const ok=alts.some(a=>wordHit(x.w,toksOf(a)));V.miss=!ok;
+  V.res=`<div class="said"><div class="verdict ${ok?'ok':'miss'}">${ok?'Верно!':'Не то слово.'}</div><p class="small mute">Услышал: «${esc(alts[0])}»</p></div>`;reveal()});
+ app.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{const g=+b.dataset.g,t=today();
+  if(c.q===0)t.nw++;else if(c.q===2)t.rv++;
+  k.c[x.id]=schedule(c,g);save();V.cid=null;render();scrollTo(0,0)});
+}
+function cwords(){if(!needLD())return;const k=KS(),D=deck(),td=aDay(),f=(V.f||'').toLowerCase();
+ const stat=x=>{const c=k.c[x.id];if(!c)return['новое',''];if(c.susp)return['не учу','mute'];if(c.leech)return['трудное','bad'];if(c.q!==2)return['учу','acc'];const d=c.due-td;return[d<=0?'повтор сегодня':'повтор через '+d+' дн','ok']};
+ const list=D.filter(x=>!f||x.w.toLowerCase().includes(f)||x.ru.toLowerCase().includes(f));
+ const cntBy=s=>D.filter(x=>stat(x)[0].startsWith(s)).length;
+ app.innerHTML=`<div class="top"><div class="wrap">${navTop('')}<h1 style="font-size:clamp(30px,7vw,40px)">Все слова · ${D.length}</h1>
+ <p class="small mute">Новых ${cntBy('новое')} · учу ${cntBy('учу')} · в повторах ${cntBy('повтор')} · трудных ${cntBy('трудное')}</p>
+ <form class="inp" id="sf"><input id="q" placeholder="поиск по-английски или по-русски" value="${esc(V.f||'')}" autocomplete="off"><button class="btn">Найти</button></form>
+ <div class="row small"><label>Новых в день <input id="cnw" type="number" min="0" max="100" value="${k.cfg.nw}" style="width:70px"></label><label>Повторов в день <input id="crv" type="number" min="0" max="999" value="${k.cfg.rv}" style="width:80px"></label></div></div></div>
+ <div class="main"><div class="wrap"><ul class="list cw">${list.slice(0,V.all?9999:100).map(x=>{const s=stat(x),c=k.c[x.id];
+  return `<li><div><b>${esc(x.w)}</b>${x.pr?` <span class="mute small">(${esc(x.pr)})</span>`:''} — ${esc(x.ru)}<br><span class="small ${s[1]}">${s[0]}</span> <span class="small mute">· ${esc(x.src)}</span></div>
+  <div class="row"><button class="btn ghost sm" data-s="${esc(x.id)}">${c&&c.susp?'Вернуть':'Не учить'}</button>${c&&!c.susp?`<button class="btn ghost sm" data-r="${esc(x.id)}">Сбросить</button>`:''}</div></li>`}).join('')}</ul>
+ ${list.length>100&&!V.all?`<div class="row"><button class="btn" id="more">Показать все ${list.length}</button></div>`:''}</div></div>`;
+ $('#home').onclick=()=>go({v:'home'});
+ $('#sf').onsubmit=e=>{e.preventDefault();V.f=$('#q').value.trim();V.all=0;render()};
+ $('#cnw').onchange=e=>{k.cfg.nw=Math.max(0,Math.min(100,+e.target.value||0));save()};
+ $('#crv').onchange=e=>{k.cfg.rv=Math.max(0,Math.min(999,+e.target.value||0));save()};
+ const m=$('#more');if(m)m.onclick=()=>{V.all=1;render()};
+ app.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{const id=b.dataset.s,c=k.c[id];if(c&&c.susp){delete c.susp;if(!c.q)delete k.c[id]}else k.c[id]=Object.assign(c||{q:0},{susp:1});save();render()});
+ app.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{if(b.dataset.sure){delete k.c[b.dataset.r];save();render()}else{b.dataset.sure=1;b.textContent='Точно?'}});
+}
+
 /* ---------- views ---------- */
 let V={v:'home'};
 function go(v){if(play.i>=0)stopPlay();if(rtOn)retellStop();V=v;if(rec){try{rec.abort()}catch(e){}resetMic()}render();scrollTo(0,0)}
@@ -519,6 +623,7 @@ function home(){
  const card=bi=>{const s=bstats(bi);return`<button class="bl" data-b="${bi}"><span class="n">${bi+1}</span><span class="t"><b>${esc(B[bi].cat)}</b><span class="small mute">Знакомо ${s.seen}/25 · закреплено ${s.learned}</span><span class="bar"><i style="width:${s.learned/25*100}%"></i></span></span></button>`};
  app.innerHTML=`<div class="top"><div class="wrap"><h1>Говори просто.</h1><p>Живые американские фразы и 500 слов. Много повторов. Просто, быстро, понятно.</p>
  ${ladderCard()}
+ ${cardsHome()}
  <div class="today"><div class="cnt">Повтор на сегодня</div><div class="big">${d.length}</div><p class="mute small">${d.length?'Фразы, которые пора вспомнить. Сначала их, потом новое.':'Повторять пока нечего. Начни с блока 1.'}</p>
  <div class="row">${d.length?'<button class="btn pri" id="rev">Повторить</button>':''}<button class="btn" id="simp">Тренажёр «Упрости»</button></div></div></div></div>
  <div class="main"><div class="wrap">
@@ -539,12 +644,12 @@ function home(){
  <p class="small" style="margin-top:14px"><a href="privacy.html" style="color:var(--acc);font-weight:800">Политика и отказ от ответственности</a> · приложение предоставляется «как есть».</p>
  </div></div>`;
  app.querySelectorAll('[data-b]').forEach(b=>b.onclick=()=>go({v:'block',bi:+b.dataset.b}));
- bindLadderCard();$('#bsave').onclick=backupSave;$('#bload').onclick=()=>$('#bfile').click();$('#bfile').onchange=e=>{const f=e.target.files[0];if(f)f.text().then(backupLoad)};
+ bindLadderCard();bindCardsHome();$('#bsave').onclick=backupSave;$('#bload').onclick=()=>$('#bfile').click();$('#bfile').onchange=e=>{const f=e.target.files[0];if(f)f.text().then(backupLoad)};
  const rv=$('#rev');if(rv)rv.onclick=()=>startPractice('ru',shuffle(d),'Повтор');
  $('#simp').onclick=()=>go({v:'simple',i:0,show:false});
  $('#auto').onchange=e=>{S.auto=e.target.checked;save()};
  $('#rate').oninput=e=>{S.rate=+e.target.value;save()};
- $('#reset').onclick=()=>{const b=$('#reset');if(b.dataset.sure){S.p={};S.L=null;S.rt={};save();render();toast('Прогресс сброшен')}else{b.dataset.sure=1;b.textContent='Точно сбросить? Нажми ещё раз'}};
+ $('#reset').onclick=()=>{const b=$('#reset');if(b.dataset.sure){S.p={};S.L=null;S.rt={};S.k=null;save();render();toast('Прогресс сброшен')}else{b.dataset.sure=1;b.textContent='Точно сбросить? Нажми ещё раз'}};
 }
 function block(){const bi=V.bi,s=bstats(bi);
  app.innerHTML=`<div class="top"><div class="wrap"><div class="nav"><button class="back" id="home">← Назад</button><button class="back" id="hm">Главная</button></div><h1 style="font-size:clamp(30px,7vw,40px)">${esc(T(bi))}</h1>
@@ -651,8 +756,9 @@ function claude(){const b=B[V.bi];
  $('#home').onclick=()=>go({v:'block',bi:V.bi});
  $('#cp').onclick=()=>{const ta=$('#ta');try{navigator.clipboard.writeText(txt).then(()=>toast('Скопировано'),()=>{ta.select();toast('Выдели и скопируй вручную')})}catch(e){ta.select();toast('Выдели и скопируй вручную')}};
 }
-function render(){clearTimeout(exT);if(recS){try{rec&&rec.abort()}catch(e){}resetMic()}({home,block,practice,words,simple,claude,story,retell,ladder,lesson,lstep,drill,marathon})[V.v]();const h=$('#hm');if(h){if(V.v==='block'||V.v==='simple'||V.v==='ladder')h.style.display='none';else h.onclick=()=>go({v:'home'})}}
-function parentOf(v){switch(v.v){case 'home':return null;case 'block':case 'simple':case 'ladder':return {v:'home'};
+function render(){clearTimeout(exT);if(recS){try{rec&&rec.abort()}catch(e){}resetMic()}({home,block,practice,words,simple,claude,story,retell,ladder,lesson,lstep,drill,marathon,cards,cwords})[V.v]();const h=$('#hm');if(h){if(V.v==='block'||V.v==='simple'||V.v==='ladder')h.style.display='none';else h.onclick=()=>go({v:'home'})}}
+function parentOf(v){switch(v.v){case 'home':return null;case 'block':case 'simple':case 'ladder':case 'cards':return {v:'home'};
+ case 'cwords':return {v:'home'};
  case 'lesson':case 'marathon':return {v:'ladder'};
  case 'lstep':return {v:'lesson',id:v.id};
  case 'drill':return v.from==='lesson'?{v:'lesson',id:v.lid}:{v:'ladder'};
@@ -663,7 +769,7 @@ window.addEventListener('popstate',()=>{const p=parentOf(V);
  if(p){go(p);try{history.pushState({gp:1},'')}catch(e){}}
  else if(Date.now()-exitArmed>2500){exitArmed=Date.now();toast('Нажми «назад» ещё раз, чтобы выйти');try{history.pushState({gp:1},'')}catch(e){}}
  else{try{history.back()}catch(e){}}});
-window.GP={ST,wordHit,toksOf,checkL,get S(){return S},get LD(){return LD}};
+window.GP={ST,wordHit,toksOf,checkL,schedule,aDay,cQueue,deck,get S(){return S},get LD(){return LD}};
 try{history.pushState({gp:1},'')}catch(e){}
 render();
 loadLD().then(j=>{if(j&&V.v==='home')render()});loadLM();
