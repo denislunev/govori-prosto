@@ -157,7 +157,7 @@ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 const inFrame=(()=>{try{return self!==top}catch(e){return true}})();
 const micOK=!!SR&&!inFrame;
 let rec=null,recBtn=null,recT=null,recS=null;
-const PAUSE_MS=3000;
+const PAUSE_MS=2000;
 function resetMic(){clearTimeout(recT);if(recS){clearTimeout(recS.sil);recS.done=true;if(recS.live)recS.live.remove()}recS=null;if(recBtn){recBtn.classList.remove('on');recBtn.textContent='Сказать'}recBtn=null;rec=null}
 /* listens until PAUSE_MS of silence (or a tap on the button), gluing pieces said with pauses */
 function listen(btn,cb){
@@ -167,7 +167,7 @@ function listen(btn,cb){
  btn.classList.add('on');btn.textContent='Включаю…';
  const lv=document.createElement('p');lv.className='small mute livetxt';lv.textContent='';(btn.parentNode.parentNode||document.body).insertBefore(lv,btn.parentNode.nextSibling);S0.live=lv;
  const text=()=>S0.parts.map(p=>p[0]).join(' ');
- const show=()=>{const s=(text()+' '+S0.interim).trim();lv.textContent=s?'Слышу: '+s+' …':'Говори, я жду паузу 3 секунды…'};
+ const show=()=>{const s=(text()+' '+S0.interim).trim();lv.textContent=s?'Слышу: '+s+' …':'Говори, я жду паузу 2 секунды…'};
  const arm=()=>{clearTimeout(S0.sil);S0.sil=setTimeout(()=>S0.finish(),PAUSE_MS)};
  S0.finish=()=>{if(S0.done)return;S0.done=true;clearTimeout(S0.sil);const r=rec;rec=null;try{r&&r.stop()}catch(e){}
   if(S0.interim&&!S0.parts.length)S0.parts.push([S0.interim]);
@@ -559,7 +559,9 @@ function cardsHome(){if(!LD)return '';const q=cQueue();const n=q.n+q.r+q.l;
  return `<div class="today"><div class="cnt">Карточки · ${q.total} слов</div><div class="big">${n}</div><p class="mute small">${n?`Новых ${q.n} · в изучении ${q.l} · к повтору ${q.r}`:'На сегодня всё. Следующие карточки — завтра.'}</p>
  <div class="row">${n?'<button class="btn pri" id="cgo">Учить карточки</button>':''}<button class="btn" id="cws">Все слова</button></div></div>`}
 function bindCardsHome(){const g=$('#cgo');if(g)g.onclick=()=>go({v:'cards'});const w=$('#cws');if(w)w.onclick=()=>go({v:'cwords',f:''})}
-function cards(){if(!needLD())return;const k=KS(),now=Date.now(),q=cQueue(now),x=q.next;
+function cards(){if(!needLD())return;const k=KS(),now=Date.now(),q=cQueue(now);
+ /* keep the card on screen until it is graded: a learning card falling due meanwhile must not replace it */
+ const pin=V.cid&&deck().find(d=>d.id===V.cid&&!(k.c[d.id]&&k.c[d.id].susp));const x=pin||q.next;
  const cnt=`<div class="ccnt"><span class="cn">${q.n}</span> · <span class="cl">${q.l}</span> · <span class="cr">${q.r}</span></div>`;
  if(!x){const t=today(),nx=deck().filter(d=>k.c[d.id]&&k.c[d.id].q===2&&k.c[d.id].due===aDay()+1).length;
   const soon=q.later.length?Math.max(1,Math.round((Math.min(...q.later.map(d=>k.c[d.id].due))-now)/6e4)):0;
@@ -581,12 +583,12 @@ function cards(){if(!needLD())return;const k=KS(),now=Date.now(),q=cQueue(now),x
  ${sh?`<div class="rate4">${['Снова','Трудно','Хорошо','Легко'].map((n,g)=>`<button class="btn ${g===0&&V.miss?'hot':''}" data-g="${g}"><b>${n}</b><span>${prev[g]}</span></button>`).join('')}</div>`:''}
  </div></div>`;
  $('#home').onclick=()=>go({v:'home'});
- const reveal=()=>{V.shown=true;render();sayW(x)};
+ const reveal=()=>{if(V.cid!==x.id)return;V.shown=true;render();sayW(x)};
  const s=$('#show');if(s)s.onclick=reveal;
  const p=$('#play');if(p)p.onclick=()=>sayW(x);
- const mic=$('#mic');if(mic)mic.onclick=()=>listen(mic,alts=>{const ok=alts.some(a=>wordHit(x.w,toksOf(a)));V.miss=!ok;
+ const mic=$('#mic');if(mic)mic.onclick=()=>listen(mic,alts=>{if(V.v!=='cards'||V.cid!==x.id||V.shown)return;const ok=alts.some(a=>wordHit(x.w,toksOf(a)));V.miss=!ok;
   V.res=`<div class="said"><div class="verdict ${ok?'ok':'miss'}">${ok?'Верно!':'Не то слово.'}</div><p class="small mute">Услышал: «${esc(alts[0])}»</p></div>`;reveal()});
- app.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{const g=+b.dataset.g,t=today();
+ app.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{if(V.cid!==x.id||!V.shown)return;const g=+b.dataset.g,t=today();
   if(c.q===0)t.nw++;else if(c.q===2)t.rv++;
   k.c[x.id]=schedule(c,g);save();V.cid=null;render();scrollTo(0,0)});
 }
