@@ -62,6 +62,7 @@ button,input{font:inherit;color:inherit}
 .rate .btn{padding:8px 4px;font-size:15px}
 .btn.mic{background:#ffd400;border-color:#b38f00;color:#14202b;min-width:150px;font-size:18px}
 .livetxt{margin:8px 0 0;font-weight:700}
+.btn.mic.go{background:var(--ok);border-color:var(--ok);color:#fff;animation:none}
 .btn.mic.on{background:var(--bad);border-color:var(--bad);color:#fff;animation:pulse 1s infinite}
 #next{margin-top:14px}
 @keyframes pulse{50%{opacity:.6}}@media(prefers-reduced-motion:reduce){.btn.mic.on{animation:none}}
@@ -156,31 +157,33 @@ speak.id=0;
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 const inFrame=(()=>{try{return self!==top}catch(e){return true}})();
 const micOK=!!SR&&!inFrame;
-let rec=null,recBtn=null,recT=null,recS=null;
+let rec=null,recBtn=null,recT=null,recS=null,noPhrases=false;
 const PAUSE_MS=2000;
-function resetMic(){clearTimeout(recT);if(recS){clearTimeout(recS.sil);recS.done=true;if(recS.live)recS.live.remove()}recS=null;if(recBtn){recBtn.classList.remove('on');recBtn.textContent='Сказать'}recBtn=null;rec=null}
+function resetMic(){clearTimeout(recT);if(recS){clearTimeout(recS.sil);recS.done=true;if(recS.live)recS.live.remove()}recS=null;if(recBtn){recBtn.classList.remove('on','go');recBtn.textContent='Сказать'}recBtn=null;rec=null}
 /* listens until PAUSE_MS of silence (or a tap on the button), gluing pieces said with pauses */
-function listen(btn,cb){
+function listen(btn,cb,expect){
  if(!micOK){toast('Голос здесь недоступен — напиши ответ текстом');return}
  if(rec){if(recS)recS.finish();else{try{rec.abort()}catch(e){}resetMic()}return}
- const S0={parts:[],interim:'',done:false,sil:null,t0:Date.now(),heard:false,live:null};recS=S0;recBtn=btn;
+ const S0={parts:[],interim:'',done:false,sil:null,t0:Date.now(),heard:false,live:null,snaps:[]};recS=S0;recBtn=btn;
  btn.classList.add('on');btn.textContent='Включаю…';
  const lv=document.createElement('p');lv.className='small mute livetxt';lv.textContent='';(btn.parentNode.parentNode||document.body).insertBefore(lv,btn.parentNode.nextSibling);S0.live=lv;
  const text=()=>S0.parts.map(p=>p[0]).join(' ');
- const show=()=>{const s=(text()+' '+S0.interim).trim();lv.textContent=s?'Слышу: '+s+' …':'Говори, я жду паузу 2 секунды…'};
+ const show=()=>{const s=(text()+' '+S0.interim).trim();lv.textContent=s?'Слышу: '+s+' …':S0.heard?'Говори! Закончишь — замолчи на 2 секунды.':'Подожди, микрофон включается…';if(s&&S0.snaps[S0.snaps.length-1]!==s){S0.snaps.push(s);if(S0.snaps.length>12)S0.snaps.shift()}};
  const arm=()=>{clearTimeout(S0.sil);S0.sil=setTimeout(()=>S0.finish(),PAUSE_MS)};
  S0.finish=()=>{if(S0.done)return;S0.done=true;clearTimeout(S0.sil);const r=rec;rec=null;try{r&&r.stop()}catch(e){}
   if(S0.interim&&!S0.parts.length)S0.parts.push([S0.interim]);
   const base=text().trim();resetMic();
   if(!base){toast('Ничего не услышал. Попробуй ещё.');return}
   const alts=[base];S0.parts.forEach((p,i)=>p.slice(1).forEach(a=>{const v=S0.parts.map((q,j)=>j===i?a:q[0]).join(' ');if(!alts.includes(v))alts.push(v)}));
-  cb(alts.slice(0,6))};
+  S0.snaps.forEach(v=>{if(v.split(' ').length>=base.split(' ').length&&!alts.includes(v))alts.push(v)});
+  cb(alts.slice(0,12))};
  const addFinal=al=>{const s=al[0].trim();if(!s)return;const last=S0.parts[S0.parts.length-1],l=last&&last[0].toLowerCase(),n=s.toLowerCase();
   if(last&&n.startsWith(l))S0.parts[S0.parts.length-1]=al;else if(last&&l.endsWith(n))return;else S0.parts.push(al)};
- const run=()=>{if(S0.done)return;const r=new SR();rec=r;r.lang='en-US';r.continuous=true;r.interimResults=true;r.maxAlternatives=3;
-  r.onaudiostart=()=>{if(!S0.heard){S0.heard=true;clearTimeout(recT)}if(recS===S0){btn.textContent='Готово';show()}};
+ const run=()=>{if(S0.done)return;const r=new SR();rec=r;r.lang='en-US';r.continuous=true;r.interimResults=true;r.maxAlternatives=5;
+  if(expect&&!noPhrases&&'phrases' in r&&window.SpeechRecognitionPhrase){try{r.phrases=[].concat(expect).map(p=>new SpeechRecognitionPhrase(p,5))}catch(e){noPhrases=true}}
+  r.onaudiostart=()=>{if(!S0.heard){S0.heard=true;clearTimeout(recT);try{navigator.vibrate&&navigator.vibrate(60)}catch(e){}}if(recS===S0){btn.classList.add('go');btn.textContent='Говори! · Готово';show()}};
   r.onresult=e=>{if(S0.done)return;S0.interim='';for(let i=e.resultIndex;i<e.results.length;i++){const res=e.results[i];if(res.isFinal)addFinal([...res].map(a=>a.transcript));else S0.interim+=res[0].transcript}show();arm()};
-  r.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){S0.done=true;resetMic();toast('Микрофон запрещён. Разреши его в настройках сайта.')}};
+  r.onerror=e=>{if(e.error==='phrases-not-supported'){noPhrases=true;return}if(e.error==='not-allowed'||e.error==='service-not-allowed'){S0.done=true;resetMic();toast('Микрофон запрещён. Разреши его в настройках сайта.')}};
   r.onend=()=>{if(S0.done||recS!==S0)return;
    if(!S0.parts.length&&!S0.interim&&Date.now()-S0.t0>9000){S0.finish();return}
    setTimeout(run,60)};
@@ -191,14 +194,44 @@ const micBtn=(cls='')=>micOK?`<button class="btn mic ${cls}" id="mic">Сказа
 const typeForm=ph=>`<form class="inp" id="f"><input id="t" placeholder="${ph}" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn">OK</button></form>`;
 
 /* ---------- compare ---------- */
+/* lenient matching for learners: same-sounding words, minor words, one-letter slips */
+const HOMO={two:'to',too:'to',four:'for',fore:'for',their:'there',theyre:'there',"they're":'there',your:'you',"you're":'you',hear:'here',know:'no',right:'write',by:'buy',bye:'buy',ate:'eight',won:'one',weak:'week',sea:'see',meet:'meat',new:'knew',its:"it's",whose:'who',wood:'would',our:'hour',an:'a',ya:'you',u:'you',gonna:'going',wanna:'want',okay:'ok'};
+const MINOR=new Set(['a','an','the','to','of','in','on','at','for','is','are','am','it','my','some','this','that','and','be','was']);
+function sKey(w,TH='t'){let s=w.toLowerCase().replace(/[^a-z]/g,'');if(s.length<3)return s;
+ s=s.replace(/^kn/,'n').replace(/^wr/,'r').replace(/^wh/,'w').replace(/ph/g,'f').replace(/ck/g,'k').replace(/c(?=[eiy])/g,'s').replace(/[cq]/g,'k').replace(/x/g,'ks').replace(/z/g,'s')
+  .replace(/dg/g,'j').replace(/gh/g,'').replace(/th/g,TH).replace(/sh/g,'S').replace(/ch/g,'C').replace(/v/g,'f').replace(/d$/,'t').replace(/e$/,'');
+ return s[0]+s.slice(1).replace(/[aeiouy]/g,'').replace(/(.)\1+/g,'$1')}
+/* how close is said word b to target word a: 2 exact, 1 close enough (yellow), 0 no */
+const stemEq=(a,b)=>{const [s,l]=a.length<b.length?[a,b]:[b,a];return s.length>=3&&['s','es','d','ed','ing'].some(e=>l===s+e||l===s.replace(/e$/,'')+e)};
+function wEq(a,b){if(a===b)return 2;const ha=HOMO[a]||a,hb=HOMO[b]||b;if(ha===hb)return 1;if(stemEq(a,b))return 1;
+ /* sound match only for longer words: in short ones the vowel is the word (tap/top) */
+ if(Math.max(a.length,b.length)>=5&&a.length>=3&&b.length>=3&&(sKey(a)===sKey(b)||sKey(a,'s')===sKey(b,'s')))return 1;if(a.length>=5&&lev1(a,b))return 1;return 0}
+function lcsW(a,b){const m=a.length,n=b.length,d=Array.from({length:m+1},()=>new Array(n+1).fill(0));
+ for(let i=m-1;i>=0;i--)for(let j=n-1;j>=0;j--)d[i][j]=wEq(a[i],b[j])?d[i+1][j+1]+1:Math.max(d[i+1][j],d[i][j+1]);
+ const hit=new Array(m).fill(0);let i=0,j=0;while(i<m&&j<n){const q=wEq(a[i],b[j]);if(q&&d[i][j]===d[i+1][j+1]+1){hit[i]=q;i++;j++}else if(d[i+1][j]>=d[i][j+1])i++;else j++}return hit}
+/* split a said word that glues two target words ("phonecharger") */
+function unglue(t,s){const out=[];s.forEach(w=>{let done=false;for(let i=0;i+1<t.length;i++)if(w===t[i]+t[i+1]){out.push(t[i],t[i+1]);done=true;break}if(!done)out.push(w)});
+ /* and glue two said words that make one target word ("free way") */
+ const res=[];for(let j=0;j<out.length;j++){if(j+1<out.length&&!t.includes(out[j])&&t.includes(out[j]+out[j+1])){res.push(out[j]+out[j+1]);j++}else res.push(out[j])}return res}
+/* score one target phrase against all heard variants; uses = words that must be said */
+function judge(target,alts,uses){const t=norm(target);let best=null;
+ for(const a of alts){const s=unglue(t,norm(a)),hit=lcsW(t,s);let got=0,all=0;
+  t.forEach((w,i)=>{const wt=MINOR.has(w)?0.5:1;all+=wt;if(hit[i])got+=wt});
+  const sc=got/all,word=(uses||[]).every(u=>wordHit(u,s)||norm(u).every(p=>t.some((w,i)=>hit[i]&&wEq(p,w))));
+  const key=sc+(word?1:0);if(!best||key>best.key)best={key,sc,hit,said:a,word}}
+ best.t=t;best.exact=best.hit.every(h=>h===2);return best}
+function verdictHtml(b,typed,pass,close,okMsg){
+ const words=b.t.map((w,i)=>`<span class="${b.hit[i]===2?'ok':b.hit[i]===1||MINOR.has(w)?'typo':'miss'}">${esc(w)}</span>`).join(' ');
+ const v=pass?(b.exact?['ok',okMsg||'Верно!']:['ok','Почти верно — засчитано. Жёлтым — что подправить.']):close?['','Почти. Скажи ещё раз — красным то, что не расслышал.']:['miss','Ещё раз. Послушай и повтори.'];
+ return `<div class="said"><div class="verdict ${v[0]}">${v[1]}</div><p class="small mute">${typed?'Написал':'Услышал'}: «${esc(b.said)}»</p><p>${words}</p></div>`}
+const PASS=0.85;
+
 const NUM={0:'zero',1:'one',2:'two',3:'three',4:'four',5:'five',6:'six',7:'seven',8:'eight',9:'nine',10:'ten',11:'eleven',12:'twelve',15:'fifteen',20:'twenty',30:'thirty'};
 const CON={"i'm":'i am',"don't":'do not',"didn't":'did not',"can't":'can not',cannot:'can not',"won't":'will not',"i'll":'i will',"we'll":'we will',"you'll":'you will',"it's":'it is',"let's":'let us',"that's":'that is',"i've":'i have',"you're":'you are',"we're":'we are',"isn't":'is not',"i'd":'i would',"what's":'what is',"there's":'there is',"she's":'she is',"he's":'he is',ok:'okay',im:'i am',dont:'do not',didnt:'did not',cant:'can not',wont:'will not',thats:'that is',whats:'what is',youre:'you are',isnt:'is not',ive:'i have',lets:'let us',"could've":'could have'};
 function norm(s){return s.toLowerCase().replace(/[’`]/g,"'").replace(/(\d+):00/g,'$1').replace(/[^a-z0-9' ]+/g,' ').split(/\s+/).filter(Boolean).map(w=>NUM[w]||CON[w]||w).join(' ').split(' ').filter(Boolean)}
 function lcs(a,b){const m=a.length,n=b.length,d=Array.from({length:m+1},()=>new Array(n+1).fill(0));for(let i=m-1;i>=0;i--)for(let j=n-1;j>=0;j--)d[i][j]=a[i]===b[j]?d[i+1][j+1]+1:Math.max(d[i+1][j],d[i][j+1]);const hit=new Array(m).fill(false);let i=0,j=0;while(i<m&&j<n){if(a[i]===b[j]){hit[i]=true;i++;j++}else if(d[i+1][j]>=d[i][j+1])i++;else j++}return hit}
-function check(target,alts){const t=norm(target);let best=null;for(const a of alts){const hit=lcs(t,norm(a));const sc=hit.filter(Boolean).length/t.length;if(!best||sc>best.sc)best={sc,hit,said:a}}
- const words=t.map((w,i)=>`<span class="${best.hit[i]?'ok':'miss'}">${esc(w)}</span>`).join(' ');
- const v=best.sc>=0.9?['ok','Отлично!']:best.sc>=0.6?['','Почти. Красным — что пропало.']:['miss','Ещё раз. Послушай и повтори.'];
- return{sc:best.sc,html:`<div class="said"><div class="verdict ${v[0]}">${v[1]}</div><p class="small mute">Услышал: «${esc(best.said)}»</p><p>${words}</p></div>`}}
+function check(target,alts){const b=judge(target,alts,[]);const pass=b.sc>=PASS,close=!pass&&b.sc>=0.5;
+ return{sc:pass?1:b.sc,pass,close,html:verdictHtml(b,false,pass,close,'Отлично!')}}
 const hl=(en,w)=>{const e=esc(en);const ph=new RegExp('\\b('+w.replace(/[^a-z ]/gi,'.')+')','i');if(ph.test(e))return e.replace(ph,'<mark>$1</mark>');const stem=w.split(' ')[0].replace(/(e|y)$/,'');return e.replace(new RegExp('\\b('+stem+'\\w*)','i'),'<mark>$1</mark>')};
 const hintOf=en=>en.split(' ').map(w=>w.replace(/^([A-Za-z])[A-Za-z']*/, (m,a)=>a+'_'.repeat(Math.max(0,m.length-1)))).join(' ');
 
@@ -315,14 +348,8 @@ function prefetchLesson(lid){const L=lsn(lid),urls=[];L.words.forEach(w=>urls.pu
 /* answer check with one-typo tolerance for typed words of 5+ letters */
 function lev1(a,b){if(a===b)return true;if(Math.abs(a.length-b.length)>1)return false;let i=0;while(i<a.length&&a[i]===b[i])i++;
  return a.slice(i+1)===b.slice(i+1)||a.slice(i)===b.slice(i+1)||a.slice(i+1)===b.slice(i)}
-function checkL(x,alts,typed){const t=norm(x.en);let best=null;
- for(const a of alts){let s=norm(a),fix=new Set();if(typed)s=s.map(w=>{if(t.includes(w))return w;const m=t.find(z=>z.length>=5&&lev1(z,w));if(m){fix.add(m);return m}return w});
-  const hit=lcs(t,s);const sc=hit.filter(Boolean).length/t.length;const word=x.uses.every(u=>wordHit(u,s));
-  if(!best||sc+(word?1:0)>best.sc+(best.word?1:0))best={sc,hit,said:a,fix,word}}
- const pass=best.sc>=0.9&&best.word;
- const words=t.map((w,i)=>`<span class="${best.hit[i]?(best.fix.has(w)?'typo':'ok'):'miss'}">${esc(w)}</span>`).join(' ');
- const v=pass?['ok',best.fix.size?'Верно! Жёлтым — опечатка.':'Верно!']:best.sc>=0.6?['','Почти. Красным — что пропало.']:['miss','Неверно.'];
- return{pass,sc:best.sc,html:`<div class="said"><div class="verdict ${v[0]}">${v[1]}</div><p class="small mute">${typed?'Написал':'Услышал'}: «${esc(best.said)}»</p><p>${words}</p></div>`}}
+function checkL(x,alts,typed){const b=judge(x.en,alts,x.uses);const pass=b.sc>=PASS&&b.word,close=!pass&&b.sc>=0.5;
+ return{pass,close,sc:b.sc,html:verdictHtml(b,typed,pass,close)}}
 const hlL=(en,uses)=>{let e=esc(en);uses.forEach(u=>{const ws=u.split(' ').map(w=>w.replace(/[^a-z']/gi,''));const st=ws.map(w=>w.length>4?w.replace(/(e|y)$/,'')+"[a-z']*":w+"[a-z']*");
  e=e.replace(new RegExp('\\b('+st.join("(?:\\s+\\w+)?\\s+")+')','i'),'<mark>$1</mark>')});return e};
 
@@ -395,7 +422,7 @@ function stWords(){const L=lsn(V.id),nw=L.words.filter(w=>!w.known),kn=L.words.f
  sayL(x);
  $('#home').onclick=()=>go({v:'lesson',id:V.id});
  $('#play').onclick=()=>sayL(x);
- const mic=$('#mic');if(mic)mic.onclick=()=>listen(mic,alts=>{$('#res').innerHTML=check(w.w,alts).html});
+ const mic=$('#mic');if(mic)mic.onclick=()=>listen(mic,alts=>{$('#res').innerHTML=check(w.w,alts).html},w.w);
  $('#next').onclick=()=>{if(i+1<nw.length){V.i++;render();scrollTo(0,0)}else advance(V.id,0)};
 }
 function stFormula(){const L=lsn(V.id),ps=L.phrases,ex=[ps[0],ps[Math.floor(ps.length/2)],ps[ps.length-1]].map(p=>pItem(V.id,p));
@@ -419,7 +446,7 @@ function stPhrases(){const q=lItems(V.id),i=V.i,x=q[i],set=i<5?1:2;
  $('#home').onclick=()=>go({v:'lesson',id:V.id});
  $('#play').onclick=()=>sayL(x);$('#slow').onclick=()=>sayL(x,true);
  const got=(alts,typed)=>{const c=checkL(x,alts,typed);V.res=c.html;$('#res').innerHTML=c.html};
- const mic=$('#mic');if(mic)mic.onclick=()=>listen(mic,a=>got(a,false));
+ const mic=$('#mic');if(mic)mic.onclick=()=>listen(mic,a=>got(a,false),x.en);
  const f=$('#f');if(f)f.onsubmit=e=>{e.preventDefault();const v=$('#t').value.trim();if(v)got([v],true)};
  $('#next').onclick=()=>{const s=st(x.k);if(!s.seen){s.seen=1;s.box=0;s.due=day()+1;save()}if(i+1<q.length){V.i++;V.res='';render();scrollTo(0,0)}else advance(V.id,2)};
 }
@@ -440,7 +467,7 @@ function tilesHtml(){const T=V.tiles;return `<div class="said"><div class="built
 function bindSayCard(x,ear,onGrade){
  const reveal=h=>{V.res=h||'';V.shown=true;V.tiles=null;render();sayL(x)};
  const got=(alts,typed)=>{const c=checkL(x,alts,typed);if(V.shown){V.res=c.html;$('#res').innerHTML=c.html}else reveal(c.html)};
- const mic=$('#mic');if(mic)mic.onclick=()=>listen(mic,a=>got(a,false));
+ const mic=$('#mic');if(mic)mic.onclick=()=>listen(mic,a=>got(a,false),x.en);
  const f=$('#f');if(f)f.onsubmit=e=>{e.preventDefault();const v=$('#t').value.trim();if(v)got([v],true)};
  const pl=$('#play');if(pl)pl.onclick=()=>sayL(x);const sl=$('#slow');if(sl)sl.onclick=()=>sayL(x,true);
  const sh=$('#show');if(sh)sh.onclick=()=>reveal('');
@@ -496,19 +523,21 @@ function runExam(o){clearTimeout(exT);const id=V.id,total=V.q.length;
  <div class="bar"><i style="width:${V.n/total*100}%"></i></div><p class="small mute">Задание ${V.n+1} из ${total} · без подсказок${o.kind==='marathon'?` · <label style="display:inline"><input type="checkbox" id="tm" ${V.timer?'checked':''}> 10 секунд</label>`:''}</p>
  <div class="card"><div class="cnt">Скажи по-английски</div><div class="ru q">${esc(x.ru)}</div>
  ${o.kind==='marathon'&&V.timer&&!a?'<div class="tbar"><i id="tb"></i></div>':''}
- ${a?`${a.html}<div class="en">${hlL(x.en,x.uses)}</div><div class="row"><button class="btn" id="play">Слушать</button></div>`:`<div class="row">${micBtn('pri')}</div>${typeForm(micOK?'или напиши здесь':'напиши по-английски')}`}
+ ${a?`${a.html}<div class="en">${hlL(x.en,x.uses)}</div><div class="row"><button class="btn" id="play">Слушать</button></div>`:`<div class="row">${micBtn('pri')}</div>${typeForm(micOK?'или напиши здесь':'напиши по-английски')}<div id="res2"></div>`}
  </div>${a?'<div class="row"><button class="btn pri" id="next">Дальше</button></div>':''}</div></div>`;
  $('#home').onclick=o.back;
- const finish=(alts,typed)=>{if(V.ans)return;clearTimeout(exT);const c=alts?checkL(x,alts,typed):{pass:false,html:'<div class="said"><div class="verdict miss">Время вышло.</div></div>'};
+ const finish=(alts,typed)=>{if(V.ans)return;clearTimeout(exT);const c0=alts?checkL(x,alts,typed):null;
+  if(c0&&c0.close&&!V.retry){V.retry=1;$('#res2').innerHTML=c0.html.replace(/Почти\. Скажи ещё раз[^<]*/,'Похоже, связь оборвалась или слово не расслышано. Скажи ещё раз — это не ошибка.');return}
+  const c=c0?c0:{pass:false,html:'<div class="said"><div class="verdict miss">Время вышло.</div></div>'};
   V.ans={pass:c.pass,html:c.html};const s=st(x.k),b=LS().bank;s.seen=1;
   if(c.pass){V.ok++;s.box=Math.min(5,s.box+1);s.due=day()+IV[s.box];if(b[x.k]!=null){b[x.k]++;if(b[x.k]>=3)delete b[x.k]}}
   else{V.wrong.push(x);s.box=1;s.due=day()+1;b[x.k]=0}
   save();render();sayL(x)};
- if(!a){const mic=$('#mic');if(mic)mic.onclick=()=>listen(mic,al=>finish(al,false));
+ if(!a){const mic=$('#mic');if(mic)mic.onclick=()=>listen(mic,al=>finish(al,false),x.en);
   $('#f').onsubmit=e=>{e.preventDefault();const v=$('#t').value.trim();if(v)finish([v],true)};
   const tm=$('#tm');if(tm)tm.onchange=e=>{V.timer=S.mtimer=e.target.checked;save();render()};
   if(o.kind==='marathon'&&V.timer){const tb=$('#tb');if(tb)requestAnimationFrame(()=>{tb.style.transition='width 10s linear';tb.style.width='0%'});exT=setTimeout(()=>{if(V.q&&V.q[V.n]===x)finish(null)},10000)}}
- else{$('#play').onclick=()=>sayL(x);$('#next').onclick=()=>{V.n++;V.ans=null;render();scrollTo(0,0)}}
+ else{$('#play').onclick=()=>sayL(x);$('#next').onclick=()=>{V.n++;V.ans=null;V.retry=0;render();scrollTo(0,0)}}
 }
 
 /* ---------- cards (Anki SM-2: RU -> EN, highlighted words only) ---------- */
@@ -586,8 +615,8 @@ function cards(){if(!needLD())return;const k=KS(),now=Date.now(),q=cQueue(now);
  const reveal=()=>{if(V.cid!==x.id)return;V.shown=true;render();sayW(x)};
  const s=$('#show');if(s)s.onclick=reveal;
  const p=$('#play');if(p)p.onclick=()=>sayW(x);
- const mic=$('#mic');if(mic)mic.onclick=()=>listen(mic,alts=>{if(V.v!=='cards'||V.cid!==x.id||V.shown)return;const ok=alts.some(a=>wordHit(x.w,toksOf(a)));V.miss=!ok;
-  V.res=`<div class="said"><div class="verdict ${ok?'ok':'miss'}">${ok?'Верно!':'Не то слово.'}</div><p class="small mute">Услышал: «${esc(alts[0])}»</p></div>`;reveal()});
+ const mic=$('#mic');if(mic)mic.onclick=()=>listen(mic,alts=>{if(V.v!=='cards'||V.cid!==x.id||V.shown)return;const ok=alts.some(a=>wordHit(x.w,toksOf(a))||judge(x.w,[a],[]).sc>=PASS);V.miss=!ok;
+  V.res=`<div class="said"><div class="verdict ${ok?'ok':'miss'}">${ok?'Верно!':'Не то слово.'}</div><p class="small mute">Услышал: «${esc(alts[0])}»</p></div>`;reveal()},x.w);
  app.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{if(V.cid!==x.id||!V.shown)return;const g=+b.dataset.g,t=today();
   if(c.q===0)t.nw++;else if(c.q===2)t.rv++;
   k.c[x.id]=schedule(c,g);save();V.cid=null;render();scrollTo(0,0)});
@@ -691,7 +720,7 @@ function practice(){
   <div class="row"><button class="btn pri" id="next">Дальше</button></div></div></div>`;
   $('#next').onclick=()=>{if(!s.seen){s.seen=1;s.box=0;s.due=day()+1;save()}P.n++;P.res='';render();const y=P.q[P.n];if(y&&S.auto)sayX(y)};
   const got=alts=>{const c=check(x.en,alts);P.res=c.html;$('#res').innerHTML=c.html;if(c.sc>=0.9){s.said++;save()}};
-  const mic=$('#mic');if(mic)mic.onclick=()=>listen(mic,got);
+  const mic=$('#mic');if(mic)mic.onclick=()=>listen(mic,got,x.en);
   const f=$('#f');if(f)f.onsubmit=e=>{e.preventDefault();const v=$('#t').value.trim();if(v)got([v])};
  }else{
   const shown=P.shown;
@@ -713,7 +742,7 @@ function practice(){
    else{s.box=Math.min(5,s.box+(g===2?2:1));s.due=day()+IV[s.box];P.good++}
    if(x.lid){const b=LS().bank;if(g===0)b[x.k]=0;else if(b[x.k]!=null){b[x.k]++;if(b[x.k]>=3)delete b[x.k]}}
    save();P.n++;P.shown=false;P.hint=false;P.usedShow=false;P.res='';render()});
-  const mic=$('#mic');if(mic)mic.onclick=()=>listen(mic,got);
+  const mic=$('#mic');if(mic)mic.onclick=()=>listen(mic,got,x.en);
  }
  $('#home').onclick=()=>go(backTo(P));
  const pl=$('#play');if(pl)pl.onclick=()=>sayX(x);
@@ -771,7 +800,7 @@ window.addEventListener('popstate',()=>{const p=parentOf(V);
  if(p){go(p);try{history.pushState({gp:1},'')}catch(e){}}
  else if(Date.now()-exitArmed>2500){exitArmed=Date.now();toast('Нажми «назад» ещё раз, чтобы выйти');try{history.pushState({gp:1},'')}catch(e){}}
  else{try{history.back()}catch(e){}}});
-window.GP={ST,wordHit,toksOf,checkL,schedule,aDay,cQueue,deck,get S(){return S},get LD(){return LD}};
+window.GP={ST,wordHit,toksOf,checkL,judge,check,sKey,schedule,aDay,cQueue,deck,get S(){return S},get LD(){return LD}};
 try{history.pushState({gp:1},'')}catch(e){}
 render();
 loadLD().then(j=>{if(j&&V.v==='home')render()});loadLM();
