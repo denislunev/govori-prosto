@@ -401,7 +401,7 @@ function lesson(){if(!needLD())return;const L=lsn(V.id),r=lrec(V.id),s=cStat(V.i
  if(s==='lock'){go({v:'ladder'});return}
  app.innerHTML=`<div class="top"><div class="wrap">${navTop(labelOf(crs(V.id))+' · '+esc(L.level))}<h1 style="font-size:clamp(30px,7vw,40px)">${esc(L.title)}</h1>
  <div class="formula">${esc(L.formula)}</div>
- <div class="today">${LSTEPS.map((n,i)=>`<button class="stp ${i<r.step||r.pass?'done':i===r.step?'cur':''}" data-s="${i}" ${i>r.step&&!r.pass?'disabled':''}><span>${i<r.step||r.pass?'✓':i+1}</span> ${n}${i===0?' · 12':i===2?' · 10':i===3?' · собери и скажи':i===4?(r.best?` · лучший ${r.best}%`:' · 10 заданий'):''}</button>`).join('')}
+ <div class="today">${LSTEPS.map((n,i)=>`<button class="stp ${i<r.step||r.pass?'done':i===r.step?'cur':''}" data-s="${i}" ${i>r.step&&!r.pass?'disabled':''}><span>${i<r.step||r.pass?'✓':i+1}</span> ${n}${i===0?' · 12':i===2?' · слушай и собирай':i===3?' · собери и скажи':i===4?(r.best?` · лучший ${r.best}%`:' · 10 заданий'):''}</button>`).join('')}
  <div class="row"><button class="btn pri" id="cont">${r.pass?'Пройти тест ещё раз':r.step?'Продолжить':'Начать урок'}</button></div></div>
  <div class="row"><button class="btn ghost" id="off">Скачать звук урока для офлайна</button></div></div></div>`;
  $('#home').onclick=()=>go({v:'ladder'});
@@ -439,20 +439,54 @@ function stFormula(){const L=lsn(V.id),ps=L.phrases,ex=[ps[0],ps[Math.floor(ps.l
  $('#home').onclick=()=>go({v:'lesson',id:V.id});
  $('#next').onclick=()=>advance(V.id,1);
 }
-function stPhrases(){const q=lItems(V.id),i=V.i,x=q[i],set=i<5?1:2;
+/* step 3: dictation — hear the phrase, build it from English words + 3 look-alike extra words */
+function levD(a,b){a=a.toLowerCase();b=b.toLowerCase();const d=Array.from({length:a.length+1},(_,i)=>[i]);for(let j=1;j<=b.length;j++)d[0][j]=j;
+ for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[a.length][b.length]}
+let WPOOL=null;
+function wordPool(){if(WPOOL)return WPOOL;const m=new Map();const add=s=>tokWords(s).forEach(w=>{const k=w.toLowerCase();if(!m.has(k)&&/^[a-z']+$/i.test(w))m.set(k,/^I($|')/.test(w)?w:k)});
+ B.forEach(b=>b.items.forEach(x=>add(x[2])));if(LD)LD.lessons.forEach(L=>L.phrases.forEach(p=>add(p.en)));WPOOL=[...m.values()];return WPOOL}
+/* 3 extra words that look like words of the phrase but sound different (not homophones) */
+function lookAlikes(target,n=3){const low=new Set(target.map(w=>w.toLowerCase())),pool=wordPool(),out=[];
+ const src=shuffle(target.filter(w=>w.replace(/'/g,'').length>=3)).concat(shuffle(target));
+ for(const w of src){if(out.length>=n)break;const wl=w.toLowerCase();
+  const c=pool.filter(p=>{const pl=p.toLowerCase();return !low.has(pl)&&!out.some(o=>o.toLowerCase()===pl)&&wEq(wl,pl)===0&&Math.abs(pl.length-wl.length)<=2})
+   .map(p=>({p,d:levD(w,p)+(p[0].toLowerCase()===wl[0]?0:0.5)+Math.random()*0.3})).sort((a,b)=>a.d-b.d);
+  if(c.length)out.push(/^[A-Z]/.test(w)&&!/^I($|')/.test(c[0].p)?c[0].p[0].toUpperCase()+c[0].p.slice(1):c[0].p)}
+ return out}
+function stPhrases(){const q=lItems(V.id);if(!V.ord)V.ord=shuffle(q.map((_,k)=>k));
+ if(V.i>=q.length){advance(V.id,2);return}
+ const x=q[V.ord[V.i]],target=tokWords(x.en);
+ if(!V.b||V.b.k!==x.k){const ex=lookAlikes(target);const words=target.concat(ex);V.b={k:x.k,words,all:shuffle(words.map((_,j)=>j)),pick:[],state:'',res:'',spoke:false,noear:false,played:false}}
+ const Bd=V.b,word=j=>Bd.words[j];
+ const built=Bd.pick.map((j,p)=>`<button class="tile on ${Bd.state==='bad'?(word(j)===target[p]?'good':'wrong'):Bd.state==='ok'?'good':''}" data-u="${p}">${esc(word(j))}</button>`).join('');
+ const pool=Bd.all.map(j=>Bd.pick.includes(j)?'':`<button class="tile" data-t="${j}">${esc(word(j))}</button>`).join('');
+ const full=Bd.pick.length===target.length,ok=Bd.state==='ok';
  app.innerHTML=`<div class="top"><div class="wrap">${navTop('')}${strip(V.id,2)}
- <div class="card"><div class="cnt">Подход ${set} из 2 · фраза ${i%5+1} из 5</div><div class="en">${hlL(x.en,x.uses)}</div><div class="ru">${esc(x.ru)}</div>
- <div class="row"><button class="btn" id="play">Слушать</button><button class="btn" id="slow">Медленно</button>${micBtn()}</div>
- ${micOK?'':typeForm('напиши фразу по памяти')}<div id="res">${V.res||''}</div></div>
- <p class="small mute" style="margin-top:12px">Скажи вслух 3 раза.</p>
- <div class="row"><button class="btn pri" id="next">${i+1<q.length?'Дальше':'К говорению →'}</button></div></div></div>`;
- if(S.auto)sayL(x);
+ <p class="small mute">Фраза ${V.i+1} из ${q.length} · слушай и собирай</p>
+ <div class="card"><div class="cnt">${ok?'Собрано верно!':'Собери услышанное по-английски'}</div>
+ ${ok?`<div class="en">${hlL(x.en,x.uses)}</div><div class="ru">${esc(x.ru)}</div>`:Bd.noear?`<div class="en">${esc(x.en)}</div>`:''}
+ <div class="row"><button class="btn" id="play">Слушать</button><button class="btn" id="slow">Медленно</button></div>
+ ${!ok&&!Bd.noear?'<button class="btn ghost sm" id="noear">Не могу слушать сейчас</button>':''}
+ ${ok?'':`<div class="said"><div class="built">${built||'<span class="mute small">Нажимай слова по порядку. Есть 3 лишних слова.</span>'}</div>
+  <div class="chips">${pool}</div>
+  ${Bd.state==='bad'?'<div class="verdict miss">Есть ошибки — красным. Послушай ещё раз и собери заново.</div>':''}
+  <div class="row"><button class="btn pri" id="tck" ${full?'':'disabled'}>Проверить</button>${Bd.pick.length?'<button class="btn ghost" id="clr">Собрать заново</button>':''}</div></div>`}
+ ${ok?`<p class="small mute" style="margin-top:12px">Теперь скажи фразу вслух.</p><div class="row">${micBtn()}</div>${micOK?'':typeForm('напиши фразу')}<div id="res">${Bd.res}</div>`:''}
+ </div>
+ ${ok&&(Bd.spoke||!micOK)?`<div class="row"><button class="btn pri" id="next">${V.i+1<q.length?'Дальше':'К говорению →'}</button></div>`:''}
+ </div></div>`;
+ if(!Bd.played){Bd.played=true;if(!Bd.noear)sayL(x)}
  $('#home').onclick=()=>go({v:'lesson',id:V.id});
  $('#play').onclick=()=>sayL(x);$('#slow').onclick=()=>sayL(x,true);
- const got=(alts,typed)=>{const c=checkL(x,alts,typed);V.res=c.html;$('#res').innerHTML=c.html};
+ const ne=$('#noear');if(ne)ne.onclick=()=>{Bd.noear=true;render()};
+ app.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{if(Bd.pick.length>=target.length)return;Bd.pick.push(+b.dataset.t);Bd.state='';render()});
+ app.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>{Bd.pick.splice(+b.dataset.u,1);Bd.state='';render()});
+ const cl=$('#clr');if(cl)cl.onclick=()=>{Bd.pick=[];Bd.state='';render()};
+ const ck=$('#tck');if(ck)ck.onclick=()=>{if(Bd.pick.every((j,p)=>word(j)===target[p])){Bd.state='ok';render();sayL(x)}else{Bd.state='bad';render()}};
+ const got=(alts,typed)=>{const c=checkL(x,alts,typed);Bd.res=c.html;Bd.spoke=true;render()};
  const mic=$('#mic');if(mic)mic.onclick=()=>listen(mic,a=>got(a,false),x.en);
  const f=$('#f');if(f)f.onsubmit=e=>{e.preventDefault();const v=$('#t').value.trim();if(v)got([v],true)};
- $('#next').onclick=()=>{const s=st(x.k);if(!s.seen){s.seen=1;s.box=0;s.due=day()+1;save()}if(i+1<q.length){V.i++;V.res='';render();scrollTo(0,0)}else advance(V.id,2)};
+ const nx=$('#next');if(nx)nx.onclick=()=>{const s=st(x.k);if(!s.seen){s.seen=1;s.box=0;s.due=day()+1;save()}V.i++;V.b=null;render();scrollTo(0,0)};
 }
 
 /* one ru→en card used by speaking step, weak-spot drill */
