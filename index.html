@@ -62,8 +62,10 @@ button,input{font:inherit;color:inherit}
 .rate .btn{padding:8px 4px;font-size:15px}
 .btn.mic{background:#ffd400;border-color:#b38f00;color:#14202b;min-width:150px;font-size:18px}
 .livetxt{margin:8px 0 0;font-weight:700}
-.btn.mic.go{background:var(--ok);border-color:var(--ok);color:#fff;animation:none}
+.mi{display:inline-block;width:22px;height:22px;border-radius:6px;background:var(--line);align-self:center;flex:none;color:#fff;font:900 15px/22px sans-serif;text-align:center}
+.mi.wait{background:var(--line)}.mi.go{background:var(--ok)}.mi.bad{background:var(--bad)}
 .btn.mic.on{background:var(--bad);border-color:var(--bad);color:#fff;animation:pulse 1s infinite}
+.btn.mic.on.go{background:var(--ok);border-color:var(--ok);color:#fff;animation:none}
 #next{margin-top:14px}
 @keyframes pulse{50%{opacity:.6}}@media(prefers-reduced-motion:reduce){.btn.mic.on{animation:none}}
 .list{list-style:none;padding:0;margin:0}.list li{border-bottom:1px solid var(--line);padding:12px 0;cursor:pointer}
@@ -159,13 +161,14 @@ const inFrame=(()=>{try{return self!==top}catch(e){return true}})();
 const micOK=!!SR&&!inFrame;
 let rec=null,recBtn=null,recT=null,recS=null,noPhrases=false;
 const PAUSE_MS=2000;
-function resetMic(){clearTimeout(recT);if(recS){clearTimeout(recS.sil);recS.done=true;if(recS.live)recS.live.remove()}recS=null;if(recBtn){recBtn.classList.remove('on','go');recBtn.textContent='Сказать'}recBtn=null;rec=null}
+function resetMic(){clearTimeout(recT);{const m=document.getElementById('mi');if(m&&!m.classList.contains('bad'))miSet('')}if(recS){clearTimeout(recS.sil);recS.done=true;if(recS.live)recS.live.remove()}recS=null;if(recBtn){recBtn.classList.remove('on','go');recBtn.textContent='Сказать'}recBtn=null;rec=null}
 /* listens until PAUSE_MS of silence (or a tap on the button), gluing pieces said with pauses */
+const miSet=(st,txt='')=>{const m=document.getElementById('mi');if(m){m.className='mi'+(st?' '+st:'');m.textContent=txt}};
 function listen(btn,cb,expect){
  if(!micOK){toast('Голос здесь недоступен — напиши ответ текстом');return}
  if(rec){if(recS)recS.finish();else{try{rec.abort()}catch(e){}resetMic()}return}
  const S0={parts:[],interim:'',done:false,sil:null,t0:Date.now(),heard:false,live:null,snaps:[]};recS=S0;recBtn=btn;
- btn.classList.add('on');btn.textContent='Включаю…';
+ btn.classList.add('on');btn.textContent='Включаю…';miSet('wait');
  const lv=document.createElement('p');lv.className='small mute livetxt';lv.textContent='';(btn.parentNode.parentNode||document.body).insertBefore(lv,btn.parentNode.nextSibling);S0.live=lv;
  const text=()=>S0.parts.map(p=>p[0]).join(' ');
  const show=()=>{const s=(text()+' '+S0.interim).trim();lv.textContent=s?'Слышу: '+s+' …':S0.heard?'Говори! Закончишь — замолчи на 2 секунды.':'Подожди, микрофон включается…';if(s&&S0.snaps[S0.snaps.length-1]!==s){S0.snaps.push(s);if(S0.snaps.length>12)S0.snaps.shift()}};
@@ -173,7 +176,7 @@ function listen(btn,cb,expect){
  S0.finish=()=>{if(S0.done)return;S0.done=true;clearTimeout(S0.sil);const r=rec;rec=null;try{r&&r.stop()}catch(e){}
   if(S0.interim&&!S0.parts.length)S0.parts.push([S0.interim]);
   const base=text().trim();resetMic();
-  if(!base){toast('Ничего не услышал. Попробуй ещё.');return}
+  if(!base){if(S0.net){miSet('bad','!');toast('Плохая связь с Google — распознавание не ответило. Нажми «Сказать» ещё раз.')}else toast('Ничего не услышал. Попробуй ещё.');return}
   const alts=[base];S0.parts.forEach((p,i)=>p.slice(1).forEach(a=>{const v=S0.parts.map((q,j)=>j===i?a:q[0]).join(' ');if(!alts.includes(v))alts.push(v)}));
   S0.snaps.forEach(v=>{if(v.split(' ').length>=base.split(' ').length&&!alts.includes(v))alts.push(v)});
   cb(alts.slice(0,12))};
@@ -181,9 +184,9 @@ function listen(btn,cb,expect){
   if(last&&n.startsWith(l))S0.parts[S0.parts.length-1]=al;else if(last&&l.endsWith(n))return;else S0.parts.push(al)};
  const run=()=>{if(S0.done)return;const r=new SR();rec=r;r.lang='en-US';r.continuous=true;r.interimResults=true;r.maxAlternatives=5;
   if(expect&&!noPhrases&&'phrases' in r&&window.SpeechRecognitionPhrase){try{r.phrases=[].concat(expect).map(p=>new SpeechRecognitionPhrase(p,5))}catch(e){noPhrases=true}}
-  r.onaudiostart=()=>{if(!S0.heard){S0.heard=true;clearTimeout(recT);try{navigator.vibrate&&navigator.vibrate(60)}catch(e){}}if(recS===S0){btn.classList.add('go');btn.textContent='Говори! · Готово';show()}};
-  r.onresult=e=>{if(S0.done)return;S0.interim='';for(let i=e.resultIndex;i<e.results.length;i++){const res=e.results[i];if(res.isFinal)addFinal([...res].map(a=>a.transcript));else S0.interim+=res[0].transcript}show();arm()};
-  r.onerror=e=>{if(e.error==='phrases-not-supported'){noPhrases=true;return}if(e.error==='not-allowed'||e.error==='service-not-allowed'){S0.done=true;resetMic();toast('Микрофон запрещён. Разреши его в настройках сайта.')}};
+  r.onaudiostart=()=>{if(!S0.heard){S0.heard=true;clearTimeout(recT);try{navigator.vibrate&&navigator.vibrate(60)}catch(e){}}if(recS===S0){btn.classList.add('go');btn.classList.add('go');btn.textContent='Говори! · Готово';miSet('go');show()}};
+  r.onresult=e=>{if(S0.done)return;S0.interim='';miSet('go','✓');for(let i=e.resultIndex;i<e.results.length;i++){const res=e.results[i];if(res.isFinal)addFinal([...res].map(a=>a.transcript));else S0.interim+=res[0].transcript}show();arm()};
+  r.onerror=e=>{if(e.error==='phrases-not-supported'){noPhrases=true;return}if(e.error==='network'){miSet('bad','!');S0.net=1;return}if(e.error==='not-allowed'||e.error==='service-not-allowed'){S0.done=true;resetMic();toast('Микрофон запрещён. Разреши его в настройках сайта.')}};
   r.onend=()=>{if(S0.done||recS!==S0)return;
    if(!S0.parts.length&&!S0.interim&&Date.now()-S0.t0>9000){S0.finish();return}
    setTimeout(run,60)};
