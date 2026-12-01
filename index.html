@@ -100,6 +100,7 @@ mark{background:none;color:var(--acc);font-weight:800}
 .rate4 .btn.hot{border-color:var(--bad);box-shadow:0 0 0 2px var(--bad)}
 .btn.sm{padding:6px 10px;font-size:14px;min-height:0}.cw li{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}.small.bad{color:var(--bad)}.small.ok{color:var(--ok)}.small.acc{color:var(--acc)}
 .pr{font-size:.6em;font-weight:700;color:var(--mute);white-space:nowrap}
+.tile.good{border-color:var(--ok);color:var(--ok)}.tile.wrong{border-color:var(--bad);color:var(--bad);background:#fbebeb}
 .typo{color:#b88a00;font-weight:800;text-decoration:underline dotted}
 .tbar{height:6px;background:var(--line);border-radius:6px;overflow:hidden;margin:8px 0}.tbar i{display:block;height:100%;width:100%;background:var(--acc)}
 </style>
@@ -400,7 +401,7 @@ function lesson(){if(!needLD())return;const L=lsn(V.id),r=lrec(V.id),s=cStat(V.i
  if(s==='lock'){go({v:'ladder'});return}
  app.innerHTML=`<div class="top"><div class="wrap">${navTop(labelOf(crs(V.id))+' · '+esc(L.level))}<h1 style="font-size:clamp(30px,7vw,40px)">${esc(L.title)}</h1>
  <div class="formula">${esc(L.formula)}</div>
- <div class="today">${LSTEPS.map((n,i)=>`<button class="stp ${i<r.step||r.pass?'done':i===r.step?'cur':''}" data-s="${i}" ${i>r.step&&!r.pass?'disabled':''}><span>${i<r.step||r.pass?'✓':i+1}</span> ${n}${i===0?' · 12':i===2||i===3?' · 10':i===4?(r.best?` · лучший ${r.best}%`:' · 10 заданий'):''}</button>`).join('')}
+ <div class="today">${LSTEPS.map((n,i)=>`<button class="stp ${i<r.step||r.pass?'done':i===r.step?'cur':''}" data-s="${i}" ${i>r.step&&!r.pass?'disabled':''}><span>${i<r.step||r.pass?'✓':i+1}</span> ${n}${i===0?' · 12':i===2?' · 10':i===3?' · собери и скажи':i===4?(r.best?` · лучший ${r.best}%`:' · 10 заданий'):''}</button>`).join('')}
  <div class="row"><button class="btn pri" id="cont">${r.pass?'Пройти тест ещё раз':r.step?'Продолжить':'Начать урок'}</button></div></div>
  <div class="row"><button class="btn ghost" id="off">Скачать звук урока для офлайна</button></div></div></div>`;
  $('#home').onclick=()=>go({v:'ladder'});
@@ -480,12 +481,48 @@ function bindSayCard(x,ear,onGrade){
  const tk=$('#tck');if(tk)tk.onclick=()=>got([V.tiles.pick.map(k=>V.tiles.all[k]).join(' ')],true);
  app.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>onGrade(+b.dataset.g));
  if(ear&&!V.shown&&!V.heard){V.heard=1;sayL(x)}}
-function stSpeak(){if(!V.q){const q=shuffle(lItems(V.id));V.q=q.map((x,k)=>({x,ear:k%3===2}));V.n=0;V.again={}}
- if(V.n>=V.q.length){advance(V.id,3);return}
- const o=V.q[V.n];
- app.innerHTML=`<div class="top"><div class="wrap">${navTop('')}${strip(V.id,3)}<p class="small mute">Фраза ${Math.min(V.n+1,V.q.length)} из ${V.q.length}</p>${sayCard(o)}</div></div>`;
+/* step 4: build the phrase from shuffled words, then say it.
+   round 1: Russian shown -> build English;  round 2: English shown -> build Russian (word order as in the lesson) */
+const tokWords=s=>s.replace(/[.,!?;:«»"—–]/g,' ').split(/\s+/).filter(Boolean);
+function stSpeak(){
+ if(!V.q){V.q=lItems(V.id);V.r=0;V.i=0;V.ord=[shuffle(V.q.map((_,k)=>k)),shuffle(V.q.map((_,k)=>k))];V.miss={}}
+ if(V.r>1){advance(V.id,3);return}
+ if(V.i>=V.q.length){V.r++;V.i=0;V.b=null;render();scrollTo(0,0);return}
+ const x=V.q[V.ord[V.r][V.i]],en=V.r===0;
+ const target=tokWords(en?x.en:x.ru);
+ if(!V.b||V.b.k!==x.k+V.r)V.b={k:x.k+V.r,all:shuffle(target.map((w,j)=>j)),pick:[],state:'',res:'',spoke:false};
+ const B=V.b,word=j=>target[j],show=j=>target[j];
+ const built=B.pick.map((j,p)=>`<button class="tile on ${B.state==='bad'?(word(j).toLowerCase()===target[p].toLowerCase()?'good':'wrong'):B.state==='ok'?'good':''}" data-u="${p}">${esc(show(j))}</button>`).join('');
+ const pool=B.all.map(j=>B.pick.includes(j)?'':`<button class="tile" data-t="${j}">${esc(show(j))}</button>`).join('');
+ const full=B.pick.length===target.length;
+ app.innerHTML=`<div class="top"><div class="wrap">${navTop('')}${strip(V.id,3)}
+ <p class="small mute">Круг ${V.r+1} из 2 · ${en?'собери по-английски':'собери перевод по-русски'} · фраза ${V.i+1} из ${V.q.length}</p>
+ <div class="card"><div class="cnt">${en?'Собери английскую фразу':'Собери русский перевод — в том же порядке, как в уроке'}</div>
+ <div class="${en?'ru q':'en'}">${en?esc(x.ru):hlL(x.en,x.uses)}</div>
+ ${!en?'<div class="row"><button class="btn" id="play">Слушать</button></div>':''}
+ <div class="said"><div class="built">${built||'<span class="mute small">Нажимай слова по порядку</span>'}</div>
+ ${B.state==='ok'?'':`<div class="chips">${pool}</div>`}
+ ${B.state==='bad'?'<div class="verdict miss">Есть ошибки — красным. Нажми на слово, чтобы убрать его, или собери заново.</div>':''}
+ ${B.state==='ok'?`<div class="verdict ok">Собрано верно!</div>${en?'':`<p class="mute small">${esc(x.ru)}</p>`}`:''}
+ ${B.state!=='ok'?`<div class="row"><button class="btn pri" id="tck" ${full?'':'disabled'}>Проверить</button>${B.pick.length?'<button class="btn ghost" id="clr">Собрать заново</button>':''}</div>`:''}</div>
+ ${B.state==='ok'?`${en?`<div class="en">${hlL(x.en,x.uses)}</div>`:''}<p class="small mute">Теперь скажи английскую фразу вслух.</p>
+  <div class="row">${micBtn()}<button class="btn" id="play2">Слушать</button><button class="btn" id="slow">Медленно</button></div>
+  ${micOK?'':typeForm('напиши английскую фразу')}<div id="res">${B.res}</div>`:''}
+ </div>
+ ${B.state==='ok'&&(B.spoke||!micOK)?`<div class="row"><button class="btn pri" id="next">${V.i+1<V.q.length?'Дальше':V.r===0?'Ко второму кругу →':'К тесту →'}</button></div>`:''}
+ </div></div>`;
  $('#home').onclick=()=>go({v:'lesson',id:V.id});
- bindSayCard(o.x,o.ear,g=>{grade(o.x,g);if(g===0&&!V.again[o.x.k]){V.again[o.x.k]=1;V.q.push({x:o.x,ear:false})}V.n++;V.shown=false;V.res='';V.heard=0;V.tiles=null;render();scrollTo(0,0)});
+ const p1=$('#play');if(p1)p1.onclick=()=>sayL(x);
+ const p2=$('#play2');if(p2)p2.onclick=()=>sayL(x);const sl=$('#slow');if(sl)sl.onclick=()=>sayL(x,true);
+ app.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{B.pick.push(+b.dataset.t);B.state='';render()});
+ app.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>{if(B.state==='ok')return;B.pick.splice(+b.dataset.u,1);B.state='';render()});
+ const cl=$('#clr');if(cl)cl.onclick=()=>{B.pick=[];B.state='';render()};
+ const ck=$('#tck');if(ck)ck.onclick=()=>{const ok=B.pick.every((j,p)=>word(j).toLowerCase()===target[p].toLowerCase());
+  if(ok){B.state='ok';render();sayL(x)}else{B.state='bad';V.miss[x.k]=1;render()}};
+ const got=(alts,typed)=>{const c=checkL(x,alts,typed);B.res=c.html;B.spoke=true;if(!c.pass)V.miss[x.k]=1;render()};
+ const mic=$('#mic');if(mic)mic.onclick=()=>listen(mic,a=>got(a,false),x.en);
+ const f=$('#f');if(f)f.onsubmit=e=>{e.preventDefault();const v=$('#t').value.trim();if(v)got([v],true)};
+ const nx=$('#next');if(nx)nx.onclick=()=>{if(V.r===1)grade(x,V.miss[x.k]?0:1);V.i++;V.b=null;render();scrollTo(0,0)};
 }
 function drill(){if(!needLD())return;if(V.n>=V.q.length){app.innerHTML=`<div class="top"><div class="wrap"><h1>Готово.</h1><p>Фраза уходит из слабых мест после 3 верных ответов подряд.</p><div class="row"><button class="btn pri" id="home">К урокам</button></div></div></div>`;$('#home').onclick=()=>go({v:'ladder'});return}
  const x=V.q[V.n];
