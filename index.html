@@ -168,8 +168,8 @@ const PAUSE_MS=2000;
 function resetMic(){clearTimeout(recT);{const m=document.getElementById('mi');if(m&&!m.classList.contains('bad'))miSet('')}if(recS){clearTimeout(recS.sil);recS.done=true;if(recS.live)recS.live.remove()}recS=null;if(recBtn){recBtn.classList.remove('on','go');recBtn.textContent='Сказать'}recBtn=null;rec=null}
 /* listens until PAUSE_MS of silence (or a tap on the button), gluing pieces said with pauses */
 const miSet=(st,txt='')=>{const m=document.getElementById('mi');if(m){m.className='mi'+(st?' '+st:'');m.textContent=txt}};
-function listen(btn,cb,expect){
- if(!micOK){toast('Голос здесь недоступен — напиши ответ текстом');return}
+function micAck(){try{return localStorage.getItem('gp-mic-ack')==='1'}catch(e){return true}}function micNotice(go){if(document.getElementById('micnote'))return;const o=document.createElement('div');o.id='micnote';o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:18px';o.innerHTML='<div class="card" style="max-width:420px;background:var(--card,#fff);border-radius:16px;padding:18px"><h3 style="margin:0 0 8px">Перед включением микрофона</h3><p style="margin:0 0 10px">Речь распознаёт сам браузер. Chrome отправляет запись голоса в Google и получает обратно текст (Safari — в Apple). Запись обрабатывается по правилам этих компаний.</p><p class="small mute" style="margin:0 0 14px">Приложение само ничего не записывает, не хранит и никуда не отправляет. Голос уходит только пока кнопка «Сказать» включена. Если не согласен — отвечай текстом. <a href="privacy.html" style="color:var(--acc)">Подробнее</a></p><div style="display:flex;gap:8px"><button class="btn" id="mnNo" style="flex:1">Отмена</button><button class="btn pri" id="mnOk" style="flex:1">Понятно, включить</button></div></div>';document.body.appendChild(o);o.querySelector('#mnNo').onclick=()=>o.remove();o.querySelector('#mnOk').onclick=()=>{try{localStorage.setItem('gp-mic-ack','1')}catch(e){}o.remove();go()}}function listen(btn,cb,expect){
+ if(!micOK){toast('Голос здесь недоступен — напиши ответ текстом');return} if(!rec&&!micAck()){micNotice(()=>listen(btn,cb,expect));return}
  if(rec){if(recS)recS.finish();else{try{rec.abort()}catch(e){}resetMic()}return}
  const S0={parts:[],interim:'',done:false,sil:null,t0:Date.now(),heard:false,live:null,snaps:[]};recS=S0;recBtn=btn;
  btn.classList.add('on');btn.textContent='Включаю…';miSet('wait');
@@ -288,7 +288,7 @@ function story(){const bi=V.bi,s=ST[bi];if(!S.rt)S.rt={};
 let rtRec=null,rtOn=false;
 function retellStop(){rtOn=false;if(rtRec){try{rtRec.stop()}catch(e){}}rtRec=null}
 function retellStart(onText,onState){
- if(!micOK){toast('Голос здесь недоступен — напиши пересказ текстом');return}
+ if(!micOK){toast('Голос здесь недоступен — напиши пересказ текстом');return} if(!micAck()){micNotice(()=>retellStart(onText,onState));return}
  rtOn=true;let base=V.text?V.text+' ':'';
  const run=()=>{if(!rtOn)return;const r=new SR();rtRec=r;r.lang='en-US';r.continuous=true;r.interimResults=true;
   let fin='';r.onresult=e=>{let interim='';fin='';for(let k=0;k<e.results.length;k++){const t=e.results[k][0].transcript;if(e.results[k].isFinal)fin+=t+' ';else interim+=t}onText(base+fin+interim)};
