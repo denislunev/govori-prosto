@@ -591,9 +591,9 @@ function buildTest(id){const own=shuffle(lItems(id)),i=cIdx(id);
  if(!prev.length)return own.slice(0,10);
  const bank=LS().bank,d=day(),score=x=>(bank[x.k]!=null?100:0)+(((S.p[x.k]||{}).due||1e9)<=d?10:0)+Math.random();
  const old=prev.sort((a,b)=>score(b)-score(a)).slice(0,3);return shuffle(own.slice(0,10-old.length).concat(old))}
-function stTest(){if(!V.q){V.q=buildTest(V.id);V.n=0;V.ok=0;V.wrong=[];V.ans=null}runExam({kind:'test',head:navTop('')+strip(V.id,4),back:()=>go({v:'lesson',id:V.id})})}
+function stTest(){if(!V.q){V.q=buildTest(V.id);V.n=0;V.ok=0;V.used2=0;V.wrong=[];V.ans=null}runExam({kind:'test',head:navTop('')+strip(V.id,4),back:()=>go({v:'lesson',id:V.id})})}
 function marathon(){if(!needLD())return;const c=crs(V.id);if(cStat(V.id)==='lock'){go({v:'ladder'});return}
- if(!V.q){V.q=shuffle(c.of.flatMap(lItems));V.n=0;V.ok=0;V.wrong=[];V.ans=null}
+ if(!V.q){V.q=shuffle(c.of.flatMap(lItems));V.n=0;V.ok=0;V.used2=0;V.wrong=[];V.ans=null}
  if(V.timer==null)V.timer=!!S.mtimer;
  runExam({kind:'marathon',head:`${navTop('')}<div class="cnt">${labelOf(c)} · ${V.q.length} фраз вперемешку</div>`,back:()=>go({v:'ladder'})})}
 let exT=null;
@@ -601,9 +601,9 @@ function runExam(o){clearTimeout(exT);const id=V.id,total=V.q.length;
  if(V.n>=total){const pct=Math.round(V.ok/total*100),r=lrec(id),passed=pct>=85;
   if(pct>r.best)r.best=pct;if(passed){r.pass=1;r.at=day();r.step=4}save();
   const nx=LD.course[cIdx(id)+1];
-  app.innerHTML=`<div class="top"><div class="wrap">${o.kind==='test'?navTop('')+strip(id,4):navTop('')}<h1>${pct}%</h1>
+  app.innerHTML=`<div class="top"><div class="wrap">${o.kind==='test'?navTop('')+strip(id,4):navTop('')}<h1>${passed?(V.used2?'🌙 ':'☀️ '):''}${pct}%</h1>
   <p class="verdict ${passed?'ok':'miss'}">${passed?(nx?'Сдано! Следующая ступень открыта.':'Сдано! Это была последняя ступень.'):'Нужно 85%. Повтори ошибки и попробуй снова.'}</p>
-  <p class="mute">Верно ${V.ok} из ${total}.</p>
+  <p class="mute">Верно ${V.ok} из ${total}.${V.used2?` Со второй попытки: ${V.used2}.`:passed?' Всё с первой попытки.':''}</p>
   ${V.wrong.length?`<ul class="list">${V.wrong.map(x=>`<li data-k="${esc(x.k)}"><b>${esc(x.en)}</b><br><span class="mute small">${esc(x.ru)}</span></li>`).join('')}</ul>`:''}
   <div class="row">${passed&&nx?`<button class="btn pri" id="nx">${nx.t==='lesson'?'Следующий урок →':'К марафону →'}</button>`:''}${V.wrong.length?`<button class="btn ${passed?'':'pri'}" id="fix">Повторить ошибки</button>`:''}<button class="btn" id="again">${o.kind==='test'?'Тест снова':'Марафон снова'}</button><button class="btn ghost" id="map">Все уроки</button></div></div></div>`;
   app.querySelectorAll('[data-k]').forEach(l=>l.onclick=()=>sayL(V.wrong.find(x=>x.k===l.dataset.k)));
@@ -621,8 +621,9 @@ function runExam(o){clearTimeout(exT);const id=V.id,total=V.q.length;
  </div>${a?'<div class="row"><button class="btn pri" id="next">Дальше</button></div>':''}</div></div>`;
  $('#home').onclick=o.back;
  const finish=(alts,typed)=>{if(V.ans)return;clearTimeout(exT);const c0=alts?checkL(x,alts,typed):null;
-  if(c0&&c0.close&&!V.retry){V.retry=1;$('#res2').innerHTML=c0.html.replace(/Почти\. Скажи ещё раз[^<]*/,'Похоже, связь оборвалась или слово не расслышано. Скажи ещё раз — это не ошибка.');return}
+  if(c0&&!c0.pass&&!V.retry){V.retry=1;$('#res2').innerHTML=c0.html.replace(/<div class="verdict[^"]*">[^<]*<\/div>/,'<div class="verdict">Не засчитано. Попытка 2 из 2 — скажи ещё раз.</div>');return}
   const c=c0?c0:{pass:false,html:'<div class="said"><div class="verdict miss">Время вышло.</div></div>'};
+  if(c.pass&&V.retry){V.used2=(V.used2|0)+1;c.html=c.html.replace(/(<div class="verdict[^"]*">)/,'$1Со второй попытки. ')}
   V.ans={pass:c.pass,html:c.html};const s=st(x.k),b=LS().bank;s.seen=1;
   if(c.pass){V.ok++;s.box=Math.min(5,s.box+1);s.due=day()+IV[s.box];if(b[x.k]!=null){b[x.k]++;if(b[x.k]>=3)delete b[x.k]}}
   else{V.wrong.push(x);s.box=1;s.due=day()+1;b[x.k]=0}
