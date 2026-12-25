@@ -376,7 +376,7 @@ document.addEventListener('click',e=>{const old=document.getElementById('ptip');
 addEventListener('scroll',()=>{const o=document.getElementById('ptip');if(o)o.remove()},{passive:true});
 
 /* spaced repetition + mistakes bank */
-function grade(x,g){const s=st(x.k),b=LS().bank;s.seen=1;
+function grade(x,g){const s=st(x.k),b=LS().bank;s.seen=1;lexpose(x,g>0);
  if(g===0){s.box=1;s.due=day()+1;b[x.k]=0}
  else{s.box=Math.min(5,s.box+(g===2?2:1));s.due=day()+IV[s.box];if(b[x.k]!=null){b[x.k]++;if(b[x.k]>=3)delete b[x.k]}}
  save()}
@@ -505,7 +505,7 @@ function stPhrases(){const q=lItems(V.id);if(!V.ord)V.ord=shuffle(q.map((_,k)=>k
  app.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{if(Bd.pick.length>=target.length)return;Bd.pick.push(+b.dataset.t);Bd.state='';render()});
  app.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>{Bd.pick.splice(+b.dataset.u,1);Bd.state='';render()});
  const cl=$('#clr');if(cl)cl.onclick=()=>{Bd.pick=[];Bd.state='';render()};
- const ck=$('#tck');if(ck)ck.onclick=()=>{if(Bd.pick.every((j,p)=>word(j)===target[p])){Bd.state='ok';render();sayL(x)}else{Bd.state='bad';render()}};
+ const ck=$('#tck');if(ck)ck.onclick=()=>{if(Bd.pick.every((j,p)=>word(j)===target[p])){if(!Bd.tried)lexpose(x,true);Bd.state='ok';render();sayL(x)}else{if(!Bd.tried)lexpose(x,false);Bd.tried=1;Bd.state='bad';render()}};
  const got=(alts,typed)=>{const c=checkL(x,alts,typed);Bd.res=c.html;Bd.spoke=true;render()};
  const mic=$('#mic');if(mic)mic.onclick=()=>listen(mic,a=>got(a,false),x.en);
  const f=$('#f');if(f)f.onsubmit=e=>{e.preventDefault();const v=$('#t').value.trim();if(v)got([v],true)};
@@ -627,7 +627,7 @@ function runExam(o){clearTimeout(exT);const id=V.id,total=V.q.length;
   if(c0&&!c0.pass&&!V.retry){V.retry=1;$('#res2').innerHTML=c0.html.replace(/<div class="verdict[^"]*">[^<]*<\/div>/,'<div class="verdict">Не засчитано. Попытка 2 из 2 — скажи ещё раз.</div>');return}
   const c=c0?c0:{pass:false,html:'<div class="said"><div class="verdict miss">Время вышло.</div></div>'};
   if(c.pass&&V.retry){V.used2=(V.used2|0)+1;c.html=c.html.replace(/(<div class="verdict[^"]*">)/,'$1Со второй попытки. ')}
-  V.ans={pass:c.pass,html:c.html};const s=st(x.k),b=LS().bank;s.seen=1;
+  V.ans={pass:c.pass,html:c.html};const s=st(x.k),b=LS().bank;s.seen=1;lexpose(x,c.pass);
   if(c.pass){V.ok++;s.box=Math.min(5,s.box+1);s.due=day()+IV[s.box];if(b[x.k]!=null){b[x.k]++;if(b[x.k]>=3)delete b[x.k]}}
   else{V.wrong.push(x);s.box=1;s.due=day()+1;b[x.k]=0}
   save();render();sayL(x)};
@@ -652,7 +652,18 @@ const sayW=x=>x.lid?sayL({lid:x.lid,wa:x.wa,h:x.h,w:x.w}):speak(x.w);
 function today(){const k=KS(),d=aDay();if(k.d.day!==d)k.d={day:d,nw:0,rv:0};return k.d}
 const fuzz=iv=>iv<3?iv:Math.max(1,Math.round(iv*(0.95+Math.random()*0.1)));
 /* pure: returns the card after grade g (0 again,1 hard,2 good,3 easy) */
-function schedule(c,g,now=Date.now(),noFuzz=false){c=Object.assign({q:0,step:0,ivl:0,ease:CK.ease0,due:0,lapses:0,reps:0},c);c.reps++;
+/* ladder words: interval ladder by correct answers in a row, no overdue bonus */
+const LADIV=[1,2,4,7,14,30,60,120];
+function ladSched(c,g,now=Date.now()){c=Object.assign({q:0,lv:0,ivl:0,due:0,lapses:0,reps:0},c,{lad:1});c.reps++;const td=aDay(now),M=6e4;
+ if(g===0){if(c.q===2)c.lapses++;c.lv=0;c.ivl=0;c.q=3;c.due=now+10*M;return c}
+ if(c.q!==2){if(g===1){c.q=3;c.due=now+5*M;return c}c.lv=g===3?1:0}
+ else c.lv=Math.min(LADIV.length-1,c.lv+(g===1?0:g===2?1:2));
+ c.q=2;c.ivl=LADIV[c.lv];c.due=td+c.ivl;return c}
+/* a ladder word met in a lesson answer counts as its review, once a day and only when it is due */
+function lexpose(x,ok){if(!x||!x.lid||!x.uses)return;const L=lsn(x.lid);if(!L)return;const C=KS().c,td=aDay();let ch=0;
+ x.uses.forEach(u=>{const w=L.words.find(w=>w.w.toLowerCase()===String(u).toLowerCase());if(!w)return;const id=x.lid+'/'+w.a,c=C[id];
+  if(c&&c.lad&&c.q===2&&c.due<=td&&c.ex!==td){C[id]=ladSched(c,ok?2:1);C[id].ex=td;ch=1}});if(ch)save()}
+function schedule(c,g,now=Date.now(),noFuzz=false){if(c&&c.lad)return ladSched(c,g,now);c=Object.assign({q:0,step:0,ivl:0,ease:CK.ease0,due:0,lapses:0,reps:0},c);c.reps++;
  const td=aDay(now),F=noFuzz?(x=>x):fuzz,M=6e4;
  if(c.q===0||c.q===1||c.q===3){const steps=c.q===3?CK.relearn:CK.learn;c.q=c.q===0?1:c.q;
   if(g===0){c.step=0;c.due=now+steps[0]*M}
@@ -697,7 +708,7 @@ function cards(){if(!needLD())return;const k=KS(),now=Date.now(),q=cQueue(now);
   <div class="row">${soon?'<button class="btn pri" id="again">Проверить снова</button>':''}<button class="btn" id="cws">Все слова</button><button class="btn ghost" id="hm2">На главную</button></div></div></div>`;
   $('#home').onclick=()=>go({v:'home'});const a=$('#again');if(a)a.onclick=()=>render();$('#cws').onclick=()=>go({v:'cwords',f:''});$('#hm2').onclick=()=>go({v:'home'});return}
  if(V.cid!==x.id){V.cid=x.id;V.shown=false;V.res='';V.miss=false}
- const c=k.c[x.id]||{q:0},sh=V.shown;
+ const c=k.c[x.id]||(x.lid?{q:0,lad:1}:{q:0}),sh=V.shown;
  const prev=[0,1,2,3].map(g=>ivText(schedule(c,g,now,true),now));
  app.innerHTML=`<div class="top"><div class="wrap">${navTop('')}${cnt}
  <div class="card"><div class="cnt">${c.q===0?'Новое слово':c.q===2?'Повтор':'Изучение'}${c.leech?' · трудное':''} · ${esc(x.src)}</div>
@@ -899,14 +910,15 @@ window.addEventListener('popstate',()=>{const p=parentOf(V);
  if(p){go(p);try{history.pushState({gp:1},'')}catch(e){}}
  else if(Date.now()-exitArmed>2500){exitArmed=Date.now();toast('Нажми «назад» ещё раз, чтобы выйти');try{history.pushState({gp:1},'')}catch(e){}}
  else{try{history.back()}catch(e){}}});
-window.GP={ST,wordHit,toksOf,checkL,judge,check,sKey,schedule,aDay,cQueue,deck,LS,go,save,render,loadLD,get S(){return S},get LD(){return LD},get V(){return V}};
+window.GP={ST,wordHit,toksOf,checkL,judge,check,sKey,schedule,aDay,lexpose,lItems,ivText,cQueue,deck,LS,go,save,render,loadLD,get S(){return S},get LD(){return LD},get V(){return V}};
 try{history.pushState({gp:1},'')}catch(e){}
 
 /* ---------- ladder warm-up: spaced review of words from lessons already studied (same Anki records as Cards) ---------- */
 let warmSkip=false;
-function warmSeed(){if(!LD)return;const C=KS().c,td=aDay();let ch=0;
+function warmSeed(){if(!LD)return;const K=KS(),C=K.c,td=aDay();let ch=0;
+ if(!K.lad){Object.keys(C).forEach(id=>{if(/^L\d+\//.test(id))delete C[id]});K.lad=1;ch=1}
  deck().forEach(x=>{if(!x.lid||C[x.id])return;const r=LS().ls[x.lid];if(!r||!(r.pass||r.step>=1))return;
-  C[x.id]={q:2,step:0,ivl:1,ease:CK.ease0,due:r.pass?td:td+1,lapses:0,reps:0};ch=1});if(ch)save()}
+  C[x.id]={q:2,lad:1,lv:0,ivl:1,due:td+1,lapses:0,reps:0};ch=1});if(ch)save()}
 function warmDue(now=Date.now()){if(!LD)return [];warmSeed();const C=KS().c,td=aDay(now);
  return deck().filter(x=>{const c=x.lid&&C[x.id];return c&&!c.susp&&((c.q===2&&c.due<=td)||((c.q===1||c.q===3)&&c.due<=now+CK.ahead*6e4))}).sort((a,b)=>C[a.id].due-C[b.id].due)}
 function warm(){if(!needLD())return;const k=KS(),now=Date.now();
@@ -922,7 +934,7 @@ function warm(){if(!needLD())return;const k=KS(),now=Date.now();
   <div class="row"><button class="btn pri" id="wnext">${V.next&&V.next.v!=='home'?'К уроку →':'На главную'}</button></div></div></div>`;
   $('#home').onclick=()=>go({v:'home'});$('#wnext').onclick=()=>{warmSkip=true;go(V.next||{v:'home'})};return}
  const x=byId(V.q[V.n]);if(!x){V.n++;render();return}
- const c=k.c[x.id]||{q:2,ivl:1,ease:CK.ease0},sh=V.shown,prev=[0,1,2,3].map(g=>ivText(schedule(c,g,now,true),now));
+ const c=k.c[x.id]||{q:2,lad:1,lv:0,ivl:1},sh=V.shown,prev=[0,1,2,3].map(g=>ivText(schedule(c,g,now,true),now));
  app.innerHTML=`<div class="top"><div class="wrap">${navTop('')}
  <p class="small mute">Разминка · ${Math.min(V.n+1,total)} из ${total} · ${esc(x.src)}</p><div class="bar"><i style="width:${V.n/total*100}%"></i></div>
  <div class="card"><div class="ru q">${esc(x.ru)}</div>
