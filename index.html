@@ -388,13 +388,16 @@ function needLD(){if(LD)return true;app.innerHTML=`<div class="top"><div class="
 function ladderCard(){if(!LD)return `<div class="lad"><div class="cnt">Лестница</div><p class="mute">Загружаю уроки…</p></div>`;
  const at=resumeAt(),c=at?crs(at.id):curItem(),n=LD.course.length,done=LD.course.filter(x=>LS().ls[x.id]&&LS().ls[x.id].pass).length;
  const t=c?(c.t==='lesson'?`Урок ${cIdx(c.id)+1-LD.course.slice(0,cIdx(c.id)).filter(x=>x.t!=='lesson').length} · ${esc(lsn(c.id).title)}`:`Марафон ${c.id.slice(1)} · 50 фраз`):'Все уроки пройдены';
- const r=at?{step:at.step}:c&&c.t==='lesson'?lrec(c.id):null;
+ const r=at?{step:at.step}:c&&c.t==='lesson'?lrec(c.id):null,wn=warmDue().length;
  return `<div class="lad"><div class="cnt">Лестница · живой американский английский</div><div class="lt">${t}</div>
  ${r?`<p class="small mute">Шаг ${r.step+1} из 5: ${LSTEPS[r.step]}</p>`:''}
  <div class="bar"><i style="width:${done/n*100}%"></i></div><p class="small mute">Пройдено ${done} из ${n}</p>
- <div class="row">${c?'<button class="btn pri" id="lgo">Продолжить</button>':''}<button class="btn" id="lmap">Все уроки</button></div></div>`}
+ ${wn?`<p class="small"><b>Повторить слова: ${wn}</b></p>`:''}
+ <div class="row">${c?'<button class="btn pri" id="lgo">Продолжить</button>':''}${wn?'<button class="btn" id="lwarm">Повторить слова</button>':''}<button class="btn" id="lmap">Все уроки</button></div></div>`}
 function resumeAt(){const a=LD&&LS().at;if(!a||!lsn(a.id)||cIdx(a.id)<0||cStat(a.id)==='lock')return null;const r=lrec(a.id);if(r.pass){const c=curItem();if(c&&c.id!==a.id)return null}return {v:'lstep',id:a.id,step:a.step,i:a.i|0,r:a.r|0}}
-function bindLadderCard(){const g=$('#lgo');if(g)g.onclick=()=>{const at=resumeAt();if(at){go(at);return}const c=curItem();if(c.t==='lesson')go({v:'lstep',id:c.id,step:lrec(c.id).step,i:0});else go({v:'marathon',id:c.id})};
+function ladderTarget(){const at=resumeAt();if(at)return at;const c=curItem();if(!c)return {v:'ladder'};return c.t==='lesson'?{v:'lstep',id:c.id,step:lrec(c.id).step,i:0}:{v:'marathon',id:c.id}}
+function withWarm(t){return !warmSkip&&warmDue().length?{v:'warm',next:t,intro:1}:t}
+function bindLadderCard(){const g=$('#lgo');if(g)g.onclick=()=>go(withWarm(ladderTarget()));const wb=$('#lwarm');if(wb)wb.onclick=()=>go({v:'warm',next:{v:'home'},intro:0});
  const m=$('#lmap');if(m)m.onclick=()=>go({v:'ladder'})}
 function labelOf(c){let n=0;for(const x of LD.course){if(x.t==='lesson')n++;if(x.id===c.id)break}return c.t==='lesson'?`Урок ${n}`:`Марафон ${c.id.slice(1)}`}
 function ladder(){if(!needLD())return;const bank=Object.keys(LS().bank).length;
@@ -882,11 +885,12 @@ function claude(){const b=B[V.bi];
  $('#home').onclick=()=>go({v:'block',bi:V.bi});
  $('#cp').onclick=()=>{const ta=$('#ta');try{navigator.clipboard.writeText(txt).then(()=>toast('Скопировано'),()=>{ta.select();toast('Выдели и скопируй вручную')})}catch(e){ta.select();toast('Выдели и скопируй вручную')}};
 }
-function render(){clearTimeout(exT);{const o=document.getElementById('ptip');if(o)o.remove()}if(recS){try{rec&&rec.abort()}catch(e){}resetMic()}({home,block,practice,words,simple,claude,story,retell,ladder,lesson,lstep,drill,marathon,cards,cwords,boot})[V.v]();const h=$('#hm');if(h){if(V.v==='block'||V.v==='simple'||V.v==='ladder')h.style.display='none';else h.onclick=()=>go({v:'home'})}}
+function render(){clearTimeout(exT);{const o=document.getElementById('ptip');if(o)o.remove()}if(recS){try{rec&&rec.abort()}catch(e){}resetMic()}({home,block,practice,words,simple,claude,story,retell,ladder,lesson,lstep,drill,marathon,cards,cwords,boot,warm})[V.v]();const h=$('#hm');if(h){if(V.v==='block'||V.v==='simple'||V.v==='ladder')h.style.display='none';else h.onclick=()=>go({v:'home'})}}
 function parentOf(v){switch(v.v){case 'home':return null;case 'block':case 'simple':case 'ladder':case 'cards':return {v:'home'};
  case 'cwords':return {v:'home'};
  case 'lesson':case 'marathon':return {v:'ladder'};
  case 'lstep':return {v:'lesson',id:v.id};
+ case 'warm':return v.next||{v:'home'};
  case 'drill':return v.from==='lesson'?{v:'lesson',id:v.lid}:{v:'ladder'};
  case 'practice':return v.from!=null?{v:'block',bi:v.from}:{v:'home'};
  case 'story':case 'retell':case 'words':case 'claude':return {v:'block',bi:v.bi};default:return {v:'home'}}}
@@ -897,8 +901,50 @@ window.addEventListener('popstate',()=>{const p=parentOf(V);
  else{try{history.back()}catch(e){}}});
 window.GP={ST,wordHit,toksOf,checkL,judge,check,sKey,schedule,aDay,cQueue,deck,LS,go,save,render,loadLD,get S(){return S},get LD(){return LD},get V(){return V}};
 try{history.pushState({gp:1},'')}catch(e){}
-function boot(){if(!needLD())return;go(resumeAt()||{v:'home'})}
-if(S.L&&S.L.at)V={v:'boot'};
+
+/* ---------- ladder warm-up: spaced review of words from lessons already studied (same Anki records as Cards) ---------- */
+let warmSkip=false;
+function warmSeed(){if(!LD)return;const C=KS().c,td=aDay();let ch=0;
+ deck().forEach(x=>{if(!x.lid||C[x.id])return;const r=LS().ls[x.lid];if(!r||!(r.pass||r.step>=1))return;
+  C[x.id]={q:2,step:0,ivl:1,ease:CK.ease0,due:r.pass?td:td+1,lapses:0,reps:0};ch=1});if(ch)save()}
+function warmDue(now=Date.now()){if(!LD)return [];warmSeed();const C=KS().c,td=aDay(now);
+ return deck().filter(x=>{const c=x.lid&&C[x.id];return c&&!c.susp&&((c.q===2&&c.due<=td)||((c.q===1||c.q===3)&&c.due<=now+CK.ahead*6e4))}).sort((a,b)=>C[a.id].due-C[b.id].due)}
+function warm(){if(!needLD())return;const k=KS(),now=Date.now();
+ if(!V.q){const d=warmDue(now);if(!d.length){go(V.next||{v:'home'});return}V.q=d.slice(0,15).map(x=>x.id);V.n=0;V.done=0;V.shown=false;V.res='';V.miss=false}
+ const D=deck(),byId=id=>D.find(d=>d.id===id),total=V.q.length;
+ const skip=()=>{warmSkip=true;go(V.next||{v:'home'})};
+ if(V.intro){app.innerHTML=`<div class="top"><div class="wrap">${navTop('')}<h1>Разминка</h1>
+  <p>Повтори слова из пройденных уроков: <b>${total}</b> ${total===1?'слово':total<5?'слова':'слов'} · около ${Math.max(1,Math.round(total*10/60))} мин.</p>
+  <p class="small mute">Так слова не забываются: трудные возвращаются чаще, лёгкие — реже.</p>
+  <div class="row"><button class="btn pri" id="wgo">Начать</button><button class="btn ghost" id="wlater">Позже</button></div></div></div>`;
+  $('#home').onclick=()=>go({v:'home'});$('#wgo').onclick=()=>{V.intro=0;render()};$('#wlater').onclick=skip;return}
+ if(V.n>=total){app.innerHTML=`<div class="top"><div class="wrap">${navTop('')}<h1>☀️ Готово</h1><p>Повторено слов: ${V.done}.</p>
+  <div class="row"><button class="btn pri" id="wnext">${V.next&&V.next.v!=='home'?'К уроку →':'На главную'}</button></div></div></div>`;
+  $('#home').onclick=()=>go({v:'home'});$('#wnext').onclick=()=>{warmSkip=true;go(V.next||{v:'home'})};return}
+ const x=byId(V.q[V.n]);if(!x){V.n++;render();return}
+ const c=k.c[x.id]||{q:2,ivl:1,ease:CK.ease0},sh=V.shown,prev=[0,1,2,3].map(g=>ivText(schedule(c,g,now,true),now));
+ app.innerHTML=`<div class="top"><div class="wrap">${navTop('')}
+ <p class="small mute">Разминка · ${Math.min(V.n+1,total)} из ${total} · ${esc(x.src)}</p><div class="bar"><i style="width:${V.n/total*100}%"></i></div>
+ <div class="card"><div class="ru q">${esc(x.ru)}</div>
+ ${sh?`<div class="en">${esc(x.w)}${x.pr?` <span class="pr">(${esc(x.pr)})</span>`:''}</div>
+  <div class="row"><button class="btn" id="play">Слушать слово</button></div>
+  <p class="exl" style="cursor:default">${hlL(x.en,[x.w])}<br><span class="mute small">${esc(x.exru)}</span></p>`
+ :`<p class="small mute">Скажи слово по-английски вслух или вспомни про себя.</p><div class="row">${micBtn()}<button class="btn pri" id="show">Показать ответ</button></div>`}
+ <div id="res">${V.res||''}</div></div>
+ ${sh?`<div class="rate4">${['Снова','Трудно','Хорошо','Легко'].map((n,g)=>`<button class="btn ${g===0&&V.miss?'hot':''}" data-g="${g}"><b>${n}</b><span>${prev[g]}</span></button>`).join('')}</div>`:`<div class="row"><button class="btn ghost" id="wlater">Закончить разминку</button></div>`}
+ </div></div>`;
+ $('#home').onclick=()=>go({v:'home'});
+ const cur=V.q[V.n],reveal=()=>{if(V.q[V.n]!==cur)return;V.shown=true;render();sayW(x)};
+ const s=$('#show');if(s)s.onclick=reveal;const p=$('#play');if(p)p.onclick=()=>sayW(x);const wl=$('#wlater');if(wl)wl.onclick=skip;
+ const mic=$('#mic');if(mic)mic.onclick=()=>listen(mic,alts=>{if(V.v!=='warm'||V.q[V.n]!==cur||V.shown)return;const ok=alts.some(a=>wordHit(x.w,toksOf(a))||judge(x.w,[a],[]).sc>=PASS);V.miss=!ok;
+  V.res=`<div class="said"><div class="verdict ${ok?'ok':'miss'}">${ok?'Верно!':'Не то слово.'}</div><p class="small mute">Услышал: «${esc(alts[0])}»</p></div>`;reveal()},x.w);
+ app.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{if(V.q[V.n]!==cur||!V.shown)return;const g=+b.dataset.g;
+  if(c.q===2)today().rv++;const nc=schedule(c,g);k.c[x.id]=nc;save();
+  if((nc.q===1||nc.q===3)&&nc.due<=Date.now()+CK.ahead*6e4)V.q.push(cur);else V.done++;
+  V.n++;V.shown=false;V.res='';V.miss=false;render();scrollTo(0,0)});
+}
+function boot(){if(!needLD())return;const t=resumeAt()||{v:'home'};go(withWarm(t))}
+if(S.L&&(S.L.at||Object.keys(S.L.ls||{}).length))V={v:'boot'};
 render();
 loadLD().then(j=>{if(j&&V.v==='home')render()});loadLM();
 if('serviceWorker' in navigator&&!inFrame&&location.protocol==='https:'){try{navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}}
