@@ -106,6 +106,7 @@ mark{background:none;color:var(--acc);font-weight:800}
 mark.pw{cursor:pointer;text-decoration:underline dotted 2px;text-underline-offset:4px}
 .typo{color:#b88a00;font-weight:800;text-decoration:underline dotted}
 .tbar{height:6px;background:var(--line);border-radius:6px;overflow:hidden;margin:8px 0}.tbar i{display:block;height:100%;width:100%;background:var(--acc)}
+.syc{font-size:20px;letter-spacing:.3px;margin:6px 0}#syin{padding:12px 14px;border-radius:12px;border:1px solid #ccc;font:inherit}
 </style>
 </head>
 <body>
@@ -132,7 +133,8 @@ const SIMPLE=[
 const KEY='govori-prosto-v1';
 let S={p:{},auto:true,rate:0.9};
 try{const r=localStorage.getItem(KEY);if(r)S=Object.assign(S,JSON.parse(r))}catch(e){}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const saveLocal=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const save=()=>{S.t=Date.now();saveLocal();if(typeof syncSoon==='function')syncSoon()};
 const day=()=>Math.floor((Date.now()-new Date().getTimezoneOffset()*6e4)/864e5);
 const IV=[0,1,3,7,21,60];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -406,13 +408,14 @@ function ladder(){if(!needLD())return;const bank=Object.keys(LS().bank).length;
  <div class="main"><div class="wrap">${LD.course.map(c=>{const s=cStat(c.id),r=LS().ls[c.id];const sub=c.t==='lesson'?esc(lsn(c.id).title):'50 фраз из 5 уроков вперемешку';
   return `<button class="bl ${s}" data-c="${c.id}" ${s==='lock'?'disabled':''}><span class="n">${s==='lock'?'🔒':s==='done'?'✓':c.t==='lesson'?labelOf(c).slice(5):'★'}</span><span class="t"><b>${labelOf(c)} · ${sub}</b><span class="small mute">${ST_RU[s]}${r&&r.best?` · лучший тест ${r.best}%`:''}</span></span></button>`}).join('')}
  <div class="row"><button class="btn ${bank?'pri':''}" id="bank" ${bank?'':'disabled'}>Отработать слабые места${bank?` · ${bank}`:''}</button></div>
- <h2>Резервная копия</h2><p class="small mute">Прогресс хранится только в этом браузере. Сохрани файл, чтобы перенести прогресс на другое устройство.</p>
+ ${syncBlock()}
+ <h2>Резервная копия</h2><p class="small mute">Запасной способ: сохрани прогресс в файл и загрузи его на другом устройстве.</p>
  <div class="row"><button class="btn" id="bsave">Сохранить прогресс</button><button class="btn" id="bload">Загрузить прогресс</button><input type="file" id="bfile" accept=".json,application/json" hidden></div>
  </div></div>`;
  app.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{const c=crs(b.dataset.c);if(c.t==='lesson')go({v:'lesson',id:c.id});else go({v:'marathon',id:c.id})});
  $('#home').onclick=()=>go({v:'home'});
  $('#bank').onclick=()=>{const ks=Object.keys(LS().bank),q=[];LD.lessons.forEach(L=>lItems(L.id).forEach(x=>{if(ks.includes(x.k))q.push(x)}));go({v:'drill',from:'ladder',title:'Слабые места',q:shuffle(q),n:0,shown:false,res:''})};
- $('#bsave').onclick=backupSave;$('#bload').onclick=()=>$('#bfile').click();
+ bindSync();$('#bsave').onclick=backupSave;$('#bload').onclick=()=>$('#bfile').click();
  $('#bfile').onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(backupLoad)};
 }
 function backupSave(){const txt=JSON.stringify({app:'govori-prosto',v:1,at:new Date().toISOString(),S});
@@ -955,10 +958,59 @@ function warm(){if(!needLD())return;const k=KS(),now=Date.now();
   if((nc.q===1||nc.q===3)&&nc.due<=Date.now()+CK.ahead*6e4)V.q.push(cur);else V.done++;
   V.n++;V.shown=false;V.res='';V.miss=false;render();scrollTo(0,0)});
 }
+
+/* ---------- sync between devices: one record per 4-word code on the author's Cloudflare Worker; progress only ---------- */
+const SYNC_URL='https://govori-sync.denis33a1.workers.dev/s/';
+const SW='apple river tiger lamp moon stone cloud forest garden bridge candle window rabbit horse eagle ocean island mountain valley desert meadow pepper honey butter lemon orange cherry grape melon peach plum olive carrot potato tomato onion bread cookie pizza pasta salad coffee tea juice milk water snow rain storm wind thunder spark flame ember frost summer winter autumn spring morning evening night sunset sunrise shadow mirror pillow blanket basket bottle bucket button camera clock compass crayon drum feather flute guitar hammer helmet jacket kettle ladder magnet marble needle paddle pencil piano pocket puzzle rocket saddle shovel spoon sticker string ticket trumpet tunnel umbrella violin wagon wallet whistle anchor arrow badge banner barrel beacon blossom branch breeze canyon castle cavern cedar comet coral cotton crystal daisy dolphin dragon falcon fern fox galaxy glacier harbor hazel heron iris ivy jasmine kayak koala lagoon lantern lily lotus maple meteor mint nectar oak orchid otter owl palm panda parrot pebble penguin pine planet pony prairie quartz raven reef robin rose ruby sage salmon sapphire seal sequoia shell sky sparrow spruce squirrel star swan thistle tulip turtle velvet violet walnut whale willow wolf zebra acorn amber aspen bamboo beaver birch bison cactus cobalt copper cricket cypress dune elm emerald fig finch garnet ginger goose granite gull hawk hedge heather jade lark linen llama lynx marsh mesa moose moss nutmeg opal orbit pearl pecan plume poppy puffin quail radish reed ridge saffron sandal shore slate sorrel spice stream summit thyme topaz trout tundra vapor wheat wren yarrow yucca bagel biscuit cocoa donut'.split(' ');
+const SYK='gp-sync';
+const syGet=()=>{try{return JSON.parse(localStorage.getItem(SYK)||'null')}catch(e){return null}};
+const sySet=o=>{try{o?localStorage.setItem(SYK,JSON.stringify(o)):localStorage.removeItem(SYK)}catch(e){}};
+const syOk=c=>/^[a-z]{2,10}(-[a-z]{2,10}){3}$/.test(c||'');
+function syNewCode(){const a=new Uint8Array(4);crypto.getRandomValues(a);return [...a].map(x=>SW[x]).join('-')}
+/* merge two progress states: per lesson / phrase / card keep the more advanced or more recent record */
+function syMerge(a,b){const A=(a.t||0)>=(b.t||0)?a:b,Bo=A===a?b:a,R=JSON.parse(JSON.stringify(A)),O=Bo;
+ R.p=R.p||{};Object.entries(O.p||{}).forEach(([k,v])=>{const r=R.p[k];if(!r||(v.due||0)>(r.due||0)||((v.due||0)===(r.due||0)&&(v.box||0)>(r.box||0)))R.p[k]=v});
+ if(O.L){R.L=R.L||{ls:{},bank:{},wd:{}};['ls','bank','wd'].forEach(f=>R.L[f]=R.L[f]||{});
+  Object.entries(O.L.ls||{}).forEach(([k,v])=>{const r=R.L.ls[k];if(!r){R.L.ls[k]=v;return}r.step=Math.max(r.step|0,v.step|0);r.pass=r.pass||v.pass?1:0;if(v.best!=null||r.best!=null)r.best=Math.max(r.best|0,v.best|0)});
+  Object.entries(O.L.bank||{}).forEach(([k,v])=>{if(R.L.bank[k]==null)R.L.bank[k]=v});Object.assign(R.L.wd,Object.assign({},O.L.wd||{},R.L.wd));
+  if(!R.L.at&&O.L.at)R.L.at=O.L.at}
+ if(O.k){R.k=R.k||{c:{},d:{},cfg:O.k.cfg};R.k.c=R.k.c||{};if(O.k.lad)R.k.lad=1;
+  Object.entries(O.k.c||{}).forEach(([k,v])=>{const r=R.k.c[k];if(!r||(v.reps||0)>(r.reps||0)||((v.reps||0)===(r.reps||0)&&(v.due||0)>(r.due||0)))R.k.c[k]=v})}
+ R.t=Math.max(a.t||0,b.t||0);return R}
+let syBusy=false,syTimer=0,syLast=0,syErr='';
+async function syPull(){const y=syGet();if(!y||!syOk(y.code))return false;
+ const r=await fetch(SYNC_URL+y.code,{cache:'no-store'});if(!r.ok)throw new Error(r.status);const rec=await r.json();
+ if(!rec||!rec.data||typeof rec.t!=='number'||rec.t<=(y.base||0))return false;
+ const mine=(S.t||0)>(y.base||0);S=Object.assign({p:{},auto:true,rate:0.9},mine?syMerge(S,rec.data):rec.data);saveLocal();
+ sySet(Object.assign(y,{base:mine?Math.min(rec.t,(S.t||0)-1):rec.t}));return true}
+async function syPush(keep){const y=syGet();if(!y||!syOk(y.code)||(S.t||0)<=(y.base||0))return;const t=S.t||Date.now(),body=JSON.stringify({t,data:S});
+ const r=await fetch(SYNC_URL+y.code,{method:'PUT',headers:{'Content-Type':'application/json'},body,keepalive:!!keep&&body.length<60000});
+ if(!r.ok)throw new Error(r.status);const z=syGet();if(z&&z.code===y.code)sySet(Object.assign(z,{base:t}))}
+async function syncNow(){if(syBusy||!syGet())return false;syBusy=true;let ch=false;
+ try{ch=await syPull();await syPush();syLast=Date.now();syErr=''}catch(e){syErr='нет связи'}finally{syBusy=false}
+ if(ch&&['home','ladder','lesson','boot'].includes(V.v)){if(V.v==='home'||V.v==='boot'){const t=resumeAt();t?go(withWarm(t)):render()}else render()}
+ if(V.v==='ladder'){const e=$('#systat');if(e)e.textContent=syStatus()}
+ return ch}
+function syncSoon(){if(!syGet())return;clearTimeout(syTimer);syTimer=setTimeout(syncNow,8000)}
+function syStatus(){const y=syGet();if(!y)return '';if(syErr)return 'Синхронизация: '+syErr+'. Повторю позже.';
+ return syLast?'Синхронизировано в '+new Date(syLast).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}):'Синхронизация включена.'}
+document.addEventListener('visibilitychange',()=>{if(!syGet())return;if(document.visibilityState==='hidden'){clearTimeout(syTimer);syPush(true).catch(()=>{})}else syncNow()});
+function syncBlock(){const y=syGet();
+ if(y)return `<h2>Синхронизация</h2><p class="small mute">Прогресс сам переносится между устройствами с этим кодом. Введи его на телефоне или компьютере.</p>
+  <p class="syc"><b>${esc(y.code)}</b></p><p class="small mute" id="systat">${esc(syStatus())}</p>
+  <div class="row"><button class="btn" id="synow">Синхронизировать сейчас</button><button class="btn ghost" id="syoff">Отключить на этом устройстве</button></div>`;
+ return `<h2>Синхронизация</h2><p class="small mute">Чтобы прогресс сам переносился между телефоном и компьютером: создай код здесь и введи его на другом устройстве. Хранится только прогресс в приложении, без имени и почты.</p>
+  <div class="row"><button class="btn pri" id="synew">Создать код</button></div>
+  <form id="syf" class="row" autocomplete="off"><input id="syin" placeholder="код из 4 слов, например tiger-lamp-river-moon" autocapitalize="none" spellcheck="false" style="flex:1;min-width:220px"><button class="btn">Ввести код</button></form>`}
+function bindSync(){const n=$('#synew');if(n)n.onclick=async()=>{sySet({code:syNewCode(),base:0});S.t=Date.now();saveLocal();render();await syncNow();render()};
+ const f=$('#syf');if(f)f.onsubmit=async e=>{e.preventDefault();const c=$('#syin').value.trim().toLowerCase().replace(/\s+/g,'-');if(!syOk(c)){toast('Код — 4 английских слова через дефис');return}
+  sySet({code:c,base:0});render();const ch=await syncNow();toast(syErr?'Нет связи, попробую позже':ch?'Прогресс подтянут с другого устройства':'Код сохранён');render()};
+ const w=$('#synow');if(w)w.onclick=async()=>{await syncNow();toast(syErr?'Нет связи':'Готово');render()};
+ const o=$('#syoff');if(o)o.onclick=()=>{sySet(null);toast('Синхронизация отключена на этом устройстве');render()}}
 function boot(){if(!needLD())return;const t=resumeAt()||{v:'home'};go(withWarm(t))}
 if(S.L&&(S.L.at||Object.keys(S.L.ls||{}).length))V={v:'boot'};
 render();
-loadLD().then(j=>{if(j&&V.v==='home')render()});loadLM();
+loadLD().then(j=>{if(j&&V.v==='home')render();if(syGet())syncNow()});loadLM();
 if('serviceWorker' in navigator&&!inFrame&&location.protocol==='https:'){try{navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}}
 }
 </script>

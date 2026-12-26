@@ -23,9 +23,11 @@ a{color:#e4572e;font-weight:700}
 <div class="top"><div class="wrap"><a href="./">← В приложение</a><h1>Политика конфиденциальности и отказ от ответственности</h1><p class="mute">Действует с 25 ноября 2026 г. English version below.</p></div></div>
 <main><div class="wrap">
 <h2>Какие данные собираются</h2>
-<p>Никакие. Приложение не требует регистрации, не использует аналитику, рекламу и cookies для отслеживания. У автора нет сервера, на который отправлялись бы твои данные.</p>
+<p>Никакие. Приложение не требует регистрации, не использует аналитику, рекламу и cookies для отслеживания. Без твоего действия никакие данные никуда не отправляются.</p>
 <h2>Где хранится прогресс</h2>
 <p>Прогресс (какие фразы ты прошёл и когда их повторять) и настройки хранятся только в локальном хранилище твоего браузера на этом устройстве. Автор не имеет к ним доступа. Очистка данных браузера или удаление приложения стирает прогресс.</p>
+<h2>Синхронизация (по желанию)</h2>
+<p>Если ты сам включишь синхронизацию и создашь код из 4 слов, прогресс в приложении (пройденные уроки, слова, интервалы повторения и настройки) отправляется на небольшой сервер автора на Cloudflare Workers и хранится там под этим кодом. Имя, почта и другие личные данные не передаются. Прочитать запись может только тот, кто знает код, поэтому никому его не сообщай. Запись удаляется автоматически через 400 дней после последнего сохранения. Cloudflare может вести собственные технические журналы по своим правилам. Отключить синхронизацию можно в «Все уроки» → «Синхронизация».</p>
 <h2>Микрофон и распознавание речи</h2>
 <p>Микрофон используется только когда ты нажимаешь «Сказать». Распознавание речи выполняет сам браузер (встроенный Web Speech API). Браузер может передавать запись голоса на серверы своего производителя (например, Google для Chrome или Apple для Safari) по их собственным правилам. Приложение не сохраняет и никуда не отправляет аудио.</p>
 <h2>Внешние ресурсы</h2>
@@ -39,8 +41,9 @@ a{color:#e4572e;font-weight:700}
 
 <h2 style="margin-top:48px">English</h2>
 <p><b>No data collected.</b> No accounts, analytics, ads or tracking. Your progress and settings are stored only in your browser's local storage on your device; the author has no access to them.</p>
+<p><b>Optional sync.</b> If you turn on sync and create a 4-word code, your in-app progress and settings (no name, email or other personal data) are stored under that code on the author's Cloudflare Worker. Anyone who knows the code can read that record, so keep it private. Records expire 400 days after the last save. Cloudflare may keep its own technical logs.</p>
 <p><b>Microphone.</b> Used only when you press «Сказать» (Speak). Speech recognition is performed by your browser's built-in Web Speech API, which may send audio to the browser vendor (e.g. Google, Apple) under their own policies. The app does not store or transmit audio.</p>
-<p><b>Third parties.</b> Fonts load from Google Fonts; the site is hosted on GitHub Pages.</p>
+<p><b>Third parties.</b> Fonts load from Google Fonts; the site is hosted on GitHub Pages; optional sync uses Cloudflare Workers.</p>
 <p><b>Disclaimer.</b> The app is provided free of charge, "as is", without warranty of any kind. The author is not liable for any problems, losses or damages, direct or indirect, arising from the use of or inability to use the app, including lost progress, errors in translations or speech checking, or the behaviour of browsers, microphones or third-party services. It is a self-study aid, not a certified course, and guarantees no learning outcome. By using the app you accept these terms.</p>
 </div></main>
 </body>
