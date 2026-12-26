@@ -437,7 +437,7 @@ function lesson(){if(!needLD())return;const L=lsn(V.id),r=lrec(V.id),s=cStat(V.i
 function strip(id,step){const r=lrec(id);return `<div class="strip">${LSTEPS.map((n,i)=>`<i class="${i<step||(r.pass&&i!==step)?'done':i===step?'cur':''}" title="${n}"></i>`).join('')}</div><div class="cnt">${labelOf(crs(id))} · шаг ${step+1} из 5 · ${LSTEPS[step]}</div>`}
 function advance(id,step){const r=lrec(id);if(r.step<step+1&&step<4)r.step=step+1;save();go({v:'lstep',id,step:step+1,i:0})}
 function lstep(){if(!needLD())return;if(cStat(V.id)==='lock'){go({v:'ladder'});return}
- {const A=LS().at;if(!lrec(V.id).pass||!A||!lsn(A.id)||lrec(A.id).pass){LS().at={id:V.id,step:V.step,i:V.step<4?(V.i|0):0,r:V.step===3?(V.r|0):0};save()}}
+ {const A=LS().at;if(!lrec(V.id).pass||!A||!lsn(A.id)||lrec(A.id).pass){const N={id:V.id,step:V.step,i:V.step<4?(V.i|0):0,r:V.step===3?(V.r|0):0};if(!A||A.id!==N.id||A.step!==N.step||(A.i|0)!==N.i||(A.r|0)!==N.r){N.t=Date.now();LS().at=N;save()}}}
  loadLM();[stWords,stFormula,stPhrases,stSpeak,stTest][V.step]()}
 
 function stWords(){const L=lsn(V.id),nw=L.words.filter(w=>!w.known),kn=L.words.filter(w=>w.known);const i=V.i,w=nw[i],ex=L.phrases[w.ex];
@@ -973,7 +973,7 @@ function syMerge(a,b){const A=(a.t||0)>=(b.t||0)?a:b,Bo=A===a?b:a,R=JSON.parse(J
  if(O.L){R.L=R.L||{ls:{},bank:{},wd:{}};['ls','bank','wd'].forEach(f=>R.L[f]=R.L[f]||{});
   Object.entries(O.L.ls||{}).forEach(([k,v])=>{const r=R.L.ls[k];if(!r){R.L.ls[k]=v;return}r.step=Math.max(r.step|0,v.step|0);r.pass=r.pass||v.pass?1:0;if(v.best!=null||r.best!=null)r.best=Math.max(r.best|0,v.best|0)});
   Object.entries(O.L.bank||{}).forEach(([k,v])=>{if(R.L.bank[k]==null)R.L.bank[k]=v});Object.assign(R.L.wd,Object.assign({},O.L.wd||{},R.L.wd));
-  if(!R.L.at&&O.L.at)R.L.at=O.L.at}
+  const ta=R.L.at,tb=O.L.at;if(tb&&(!ta||(tb.t||0)>(ta.t||0)))R.L.at=tb;}
  if(O.k){R.k=R.k||{c:{},d:{},cfg:O.k.cfg};R.k.c=R.k.c||{};if(O.k.lad)R.k.lad=1;
   Object.entries(O.k.c||{}).forEach(([k,v])=>{const r=R.k.c[k];if(!r||(v.reps||0)>(r.reps||0)||((v.reps||0)===(r.reps||0)&&(v.due||0)>(r.due||0)))R.k.c[k]=v})}
  R.t=Math.max(a.t||0,b.t||0);return R}
@@ -988,7 +988,7 @@ async function syPush(keep){const y=syGet();if(!y||!syOk(y.code)||(S.t||0)<=(y.b
  if(!r.ok)throw new Error(r.status);const z=syGet();if(z&&z.code===y.code)sySet(Object.assign(z,{base:t}))}
 async function syncNow(){if(syBusy||!syGet())return false;syBusy=true;let ch=false;
  try{ch=await syPull();await syPush();syLast=Date.now();syErr=''}catch(e){syErr='нет связи'}finally{syBusy=false}
- if(ch&&['home','ladder','lesson','boot'].includes(V.v)){if(V.v==='home'||V.v==='boot'){const t=resumeAt();t?go(withWarm(t)):render()}else render()}
+ if(ch&&bootSynced&&['home','ladder','lesson'].includes(V.v))render();
  if(V.v==='ladder'){const e=$('#systat');if(e)e.textContent=syStatus()}
  return ch}
 function syncSoon(){if(!syGet())return;clearTimeout(syTimer);syTimer=setTimeout(syncNow,8000)}
@@ -1000,17 +1000,23 @@ function syncBlock(){const y=syGet();
   <p class="syc"><b>${esc(y.code)}</b></p><p class="small mute" id="systat">${esc(syStatus())}</p>
   <div class="row"><button class="btn" id="synow">Синхронизировать сейчас</button><button class="btn ghost" id="syoff">Отключить на этом устройстве</button></div>`;
  return `<h2>Синхронизация</h2><p class="small mute">Чтобы прогресс сам переносился между телефоном и компьютером: создай код здесь и введи его на другом устройстве. Хранится только прогресс в приложении, без имени и почты.</p>
-  <div class="row"><button class="btn pri" id="synew">Создать код</button></div>
-  <form id="syf" class="row" autocomplete="off"><input id="syin" placeholder="код из 4 слов, например tiger-lamp-river-moon" autocapitalize="none" spellcheck="false" style="flex:1;min-width:220px"><button class="btn">Ввести код</button></form>`}
+  <p class="small"><b>Код уже есть на другом устройстве?</b> Введи его здесь:</p>
+  <form id="syf" class="row" autocomplete="off"><input id="syin" placeholder="код из 4 слов, например tiger-lamp-river-moon" autocapitalize="none" spellcheck="false" style="flex:1;min-width:220px"><button class="btn pri">Ввести код</button></form>
+  <p class="small mute" style="margin-top:14px">Только если кода ещё нет ни на одном устройстве:</p>
+  <div class="row"><button class="btn" id="synew">Создать новый код</button></div>`}
 function bindSync(){const n=$('#synew');if(n)n.onclick=async()=>{sySet({code:syNewCode(),base:0});S.t=Date.now();saveLocal();render();await syncNow();render()};
  const f=$('#syf');if(f)f.onsubmit=async e=>{e.preventDefault();const c=$('#syin').value.trim().toLowerCase().replace(/\s+/g,'-');if(!syOk(c)){toast('Код — 4 английских слова через дефис');return}
   sySet({code:c,base:0});render();const ch=await syncNow();toast(syErr?'Нет связи, попробую позже':ch?'Прогресс подтянут с другого устройства':'Код сохранён');render()};
  const w=$('#synow');if(w)w.onclick=async()=>{await syncNow();toast(syErr?'Нет связи':'Готово');render()};
  const o=$('#syoff');if(o)o.onclick=()=>{sySet(null);toast('Синхронизация отключена на этом устройстве');render()}}
-function boot(){if(!needLD())return;const t=resumeAt()||{v:'home'};go(withWarm(t))}
-if(S.L&&(S.L.at||Object.keys(S.L.ls||{}).length))V={v:'boot'};
+let bootSynced=false;
+function boot(){if(!needLD())return;
+ if(syGet()&&!bootSynced){app.innerHTML=`<div class="top"><div class="wrap"><h1 style="font-size:32px">Говори просто.</h1><p class="mute">Синхронизация…</p></div></div>`;
+  Promise.race([syncNow(),new Promise(r=>setTimeout(r,3000))]).finally(()=>{bootSynced=true;if(V.v==='boot')render()});return}
+ bootSynced=true;const t=resumeAt()||{v:'home'};go(withWarm(t))}
+if(syGet()||(S.L&&(S.L.at||Object.keys(S.L.ls||{}).length)))V={v:'boot'};
 render();
-loadLD().then(j=>{if(j&&V.v==='home')render();if(syGet())syncNow()});loadLM();
+loadLD().then(j=>{if(j&&V.v==='home')render()});loadLM();
 if('serviceWorker' in navigator&&!inFrame&&location.protocol==='https:'){try{navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}}
 }
 </script>
